@@ -1,25 +1,29 @@
-import { NextResponse } from "next/server";
-import { Resend } from "resend";
+import { parseJsonBody } from "@/lib/http/request";
+import { enforceRateLimit } from "@/lib/http/rate-limit";
+import { handleApiError, ok } from "@/lib/http/response";
+import { sendVerificationCodeSchema } from "@/lib/validation/auth.schema";
+import { createEmailChallengeCookie, generateOtpCode } from "@/lib/auth/verification";
+import { sendVerificationCodeEmail } from "@/lib/services/email.service";
 
 export async function POST(req: Request) {
   try {
-    const resend = new Resend(process.env.RESEND_API_KEY);
-    const { email, code } = await req.json();
-
-    await resend.emails.send({
-      from: "UniMarket <onboarding@resend.dev>",
-      to: email,
-      subject: "Tu código de verificación",
-      text: `Tu código de verificación es: ${code}`,
+    enforceRateLimit(req, {
+      namespace: "auth:send-code",
+      maxRequests: 5,
+      windowMs: 15 * 60 * 1000,
     });
 
-    return NextResponse.json({ success: true });
+    const { email } = await parseJsonBody(req, sendVerificationCodeSchema);
+    const code = generateOtpCode();
+
+    await sendVerificationCodeEmail(email, code);
+
+    return ok(
+      { success: true, message: "Código enviado a tu correo" },
+      200,
+      { "Set-Cookie": createEmailChallengeCookie(email, code) }
+    );
   } catch (error) {
-    console.error("ERROR ENVIANDO CORREO:", error);
-    return NextResponse.json({ error: "No se pudo enviar el correo" }, { status: 500 });
+    return handleApiError(error, "POST /api/auth/send-code");
   }
 }
-
-
-
-

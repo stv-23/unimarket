@@ -1,61 +1,30 @@
-import { NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
-import bcrypt from "bcryptjs";
+import { parseJsonBody } from "@/lib/http/request";
+import { enforceRateLimit } from "@/lib/http/rate-limit";
+import { created, handleApiError } from "@/lib/http/response";
+import { buildSessionCookie } from "@/lib/auth/session";
+import { registerSchema } from "@/lib/validation/auth.schema";
+import { registerUser } from "@/lib/services/auth.service";
 
 export async function POST(req: Request) {
   try {
-    const { email, name, password, termsAccepted, cookiePolicyAccepted } = await req.json();
-
-    if (!email || !name || !password) {
-      return NextResponse.json(
-        { error: "Faltan datos obligatorios" },
-        { status: 400 }
-      );
-    }
-
-    // Validate terms acceptance
-    if (!termsAccepted || !cookiePolicyAccepted) {
-      return NextResponse.json(
-        { error: "Debes aceptar los Términos y Condiciones y la Política de Cookies" },
-        { status: 400 }
-      );
-    }
-
-    // Revisar si el correo ya existe
-    const existingUser = await prisma.user.findUnique({
-      where: { email },
+    enforceRateLimit(req, {
+      namespace: "auth:register",
+      maxRequests: 5,
+      windowMs: 15 * 60 * 1000,
     });
 
-    if (existingUser) {
-      return NextResponse.json(
-        { error: "Este correo ya está registrado" },
-        { status: 409 }
-      );
-    }
-
-    // Encriptar contraseña
-    const hashedPassword = await bcrypt.hash(password, 10);
-
-    // Crear usuario con timestamps de aceptación
-    const now = new Date();
-    const user = await prisma.user.create({
-      data: {
-        email,
-        name,
-        password: hashedPassword,
-        termsAcceptedAt: termsAccepted ? now : null,
-        cookiePolicyAcceptedAt: cookiePolicyAccepted ? now : null,
-      },
+    const body = await parseJsonBody(req, registerSchema);
+    const { user, token } = await registerUser({
+      name: body.name,
+      email: body.email,
+      password: body.password,
+      university: body.university,
     });
 
-    return NextResponse.json({ success: true, user });
+    const res = created({ success: true, user });
+    res.headers.set("Set-Cookie", buildSessionCookie(token));
+    return res;
   } catch (error) {
-    console.error("❌ Error en save-user:", error);
-    return NextResponse.json(
-      { error: "Error interno de servidor" },
-      { status: 500 }
-    );
+    return handleApiError(error, "POST /api/auth/save-user");
   }
 }
-
-

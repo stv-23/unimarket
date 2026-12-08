@@ -1,92 +1,151 @@
 "use client";
 
-import { useChat, UseChatOptions, UIMessage } from '@ai-sdk/react';
-import { useRef, useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useChat } from "@ai-sdk/react";
+import { DefaultChatTransport, type UIMessage } from "ai";
+import { IconBot, IconSend } from "@/components/ui/Icons";
+
+const SUGGESTED_PROMPTS = [
+  "¿Cómo publico un producto?",
+  "Consejos para comprar seguro en el campus",
+  "¿Cómo contacto a un vendedor?",
+];
+
+function extractMessageText(message: UIMessage): string {
+  return message.parts
+    .filter((part): part is Extract<UIMessage["parts"][number], { type: "text" }> => part.type === "text")
+    .map((part) => part.text)
+    .join("");
+}
 
 export default function AISupportPage() {
-  const { messages, sendMessage, status } = useChat({
-    api: '/api/chat/support',
-  } as UseChatOptions<UIMessage> & { api: string });
-  
-  const [input, setInput] = useState('');
-  const isLoading = status === 'submitted' || status === 'streaming';
-  
-  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setInput(e.target.value);
+  const transport = useMemo(
+    () => new DefaultChatTransport({ api: "/api/chat/support" }),
+    []
+  );
+
+  const { messages, sendMessage, status, error, clearError } = useChat({
+    transport,
+  });
+
+  const [input, setInput] = useState("");
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const isLoading = status === "submitted" || status === "streaming";
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages, status]);
+
+  const submitPrompt = async (text: string) => {
+    const trimmed = text.trim();
+    if (!trimmed || isLoading) return;
+    clearError();
+    setInput("");
+    try {
+      await sendMessage({ text: trimmed });
+    } catch {
+      setInput(trimmed);
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!input.trim()) return;
-    
-    // Optimistically clear input
-    const currentInput = input;
-    setInput('');
-    
-    try {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      await sendMessage({ role: 'user', content: currentInput } as any);
-    } catch (error) {
-      console.error('Failed to send message:', error);
-      setInput(currentInput); // Restore input on error
-    }
+    await submitPrompt(input);
   };
-  
-  const messagesEndRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages]);
 
   return (
-    <main className="flex flex-col h-[calc(100vh-64px)] bg-background max-w-4xl mx-auto w-full p-4">
-      <div className="flex-1 overflow-y-auto space-y-4 p-4 rounded-xl border border-border bg-card shadow-sm mb-4">
-        {messages.length === 0 && (
-          <div className="h-full flex flex-col items-center justify-center text-center text-muted-foreground p-8">
-            <div className="text-6xl mb-4">🤖</div>
-            <h2 className="text-2xl font-bold text-foreground mb-2">¡Hola! Soy el Asistente de Unimarket</h2>
-            <p className="max-w-md">
-              Estoy aquí para ayudarte con cualquier duda que tengas sobre la plataforma. 
-              Pregúntame cómo vender, comprar o gestionar tu cuenta.
+    <main className="flex flex-col h-[calc(100vh-64px)] max-w-4xl mx-auto w-full px-4 py-6">
+      <div className="mb-4 flex items-center gap-3">
+        <div className="w-10 h-10 rounded-xl bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center text-indigo-400">
+          <IconBot className="w-5 h-5" />
+        </div>
+        <div>
+          <h1 className="text-xl font-bold text-foreground">Asistente Virtual UniMarket</h1>
+          <p className="text-xs text-muted-foreground">
+            Respuestas rápidas sobre compras, ventas y seguridad en la plataforma
+          </p>
+        </div>
+      </div>
+
+      <div className="flex-1 overflow-y-auto space-y-4 p-4 sm:p-6 rounded-2xl border border-border bg-card shadow-xl mb-4">
+        {messages.length === 0 ? (
+          <div className="h-full flex flex-col items-center justify-center text-center p-4">
+            <div className="w-16 h-16 rounded-2xl bg-primary/10 border border-primary/20 flex items-center justify-center text-primary mb-4">
+              <IconBot className="w-8 h-8" />
+            </div>
+            <h2 className="text-xl font-bold text-foreground">¿En qué puedo ayudarte hoy?</h2>
+            <p className="mt-2 text-sm text-muted-foreground max-w-md">
+              Pregúntame sobre cómo publicar productos, coordinar entregas seguras o gestionar tu perfil.
             </p>
-          </div>
-        )}
-        
-        {messages.map((m: UIMessage & { content?: string }) => (
-          <div key={m.id} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-            <div className={`max-w-[80%] rounded-2xl px-4 py-3 ${
-              m.role === 'user' 
-                ? 'bg-primary text-primary-foreground rounded-br-none' 
-                : 'bg-muted text-foreground rounded-bl-none'
-            }`}>
-              <p className="whitespace-pre-wrap">{m.content}</p>
+            <div className="mt-6 flex flex-wrap justify-center gap-2">
+              {SUGGESTED_PROMPTS.map((prompt) => (
+                <button
+                  key={prompt}
+                  type="button"
+                  onClick={() => submitPrompt(prompt)}
+                  className="px-3.5 py-2 rounded-xl bg-secondary hover:bg-slate-700 text-xs font-medium text-foreground border border-border transition-colors"
+                >
+                  {prompt}
+                </button>
+              ))}
             </div>
           </div>
-        ))}
-        
+        ) : (
+          messages.map((message) => {
+            const text = extractMessageText(message);
+            const isUser = message.role === "user";
+
+            return (
+              <div
+                key={message.id}
+                className={`flex ${isUser ? "justify-end" : "justify-start"}`}
+              >
+                <div
+                  className={`max-w-[85%] rounded-2xl px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap ${
+                    isUser
+                      ? "bg-primary text-primary-foreground rounded-br-sm"
+                      : "bg-secondary text-foreground border border-border rounded-bl-sm"
+                  }`}
+                >
+                  {text}
+                </div>
+              </div>
+            );
+          })
+        )}
+
         {isLoading && (
           <div className="flex justify-start">
-            <div className="bg-muted text-foreground rounded-2xl rounded-bl-none px-4 py-3">
-              <span className="animate-pulse">Escribiendo...</span>
+            <div className="bg-secondary border border-border text-muted-foreground rounded-2xl rounded-bl-sm px-4 py-3 text-sm">
+              <span className="animate-pulse">Escribiendo respuesta...</span>
             </div>
           </div>
         )}
+
+        {error && (
+          <div className="p-3 rounded-xl bg-destructive/10 border border-destructive/30 text-destructive text-xs">
+            No se pudo obtener respuesta del asistente en este momento. Intenta nuevamente o escribe a soporte@unimarket.com.
+          </div>
+        )}
+
         <div ref={messagesEndRef} />
       </div>
 
-      <form onSubmit={handleSubmit} className="flex gap-2">
+      <form onSubmit={handleSubmit} className="flex gap-2.5">
         <input
-          className="flex-1 bg-input border border-border rounded-full px-6 py-3 text-foreground placeholder-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary transition-all shadow-sm"
+          className="flex-1 bg-input border border-border rounded-full px-5 py-3 text-sm text-foreground placeholder-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary"
           value={input}
-          onChange={handleInputChange}
-          placeholder="Escribe tu pregunta aquí..."
+          onChange={(e) => setInput(e.target.value)}
+          maxLength={1000}
+          placeholder="Escribe tu consulta aquí..."
         />
         <button
-          className="bg-primary text-primary-foreground rounded-full px-6 py-3 font-medium hover:bg-primary/90 transition-all shadow-lg shadow-blue-900/20 disabled:opacity-50 disabled:cursor-not-allowed"
+          className="bg-primary text-primary-foreground rounded-full px-5 py-3 font-semibold text-sm hover:bg-blue-600 transition-colors shadow-lg shadow-blue-950/40 disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-2"
           type="submit"
           disabled={isLoading || !input.trim()}
         >
-          Enviar
+          <IconSend className="w-4 h-4" />
+          <span className="hidden sm:inline">Enviar</span>
         </button>
       </form>
     </main>

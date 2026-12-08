@@ -1,43 +1,17 @@
-import { NextResponse } from 'next/server';
-import { prisma } from '@/lib/prisma';
-import jwt from 'jsonwebtoken';
-import { cookies } from 'next/headers';
-import { JWTPayload } from '@/lib/types';
+import { requireAuth } from "@/lib/auth/session";
+import { parseJsonBody } from "@/lib/http/request";
+import { handleApiError, ok } from "@/lib/http/response";
+import { pushUnsubscribeSchema } from "@/lib/validation/notification.schema";
+import { unsubscribeUserFromPush } from "@/lib/services/push.service";
 
 export async function DELETE(req: Request) {
   try {
-    const cookieStore = await cookies();
-    const token = cookieStore.get('unimarket_token')?.value;
-    if (!token) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    const session = await requireAuth();
+    const { endpoint } = await parseJsonBody(req, pushUnsubscribeSchema);
+    await unsubscribeUserFromPush(session.userId, endpoint);
 
-    const decoded = jwt.verify(token, process.env.JWT_SECRET!) as JWTPayload;
-    const userId = Number(decoded.sub);
-
-    const { endpoint } = await req.json();
-
-    if (!endpoint) {
-      return NextResponse.json(
-        { error: 'Endpoint is required' },
-        { status: 400 }
-      );
-    }
-
-    // Delete subscription
-    await prisma.pushSubscription.deleteMany({
-      where: {
-        userId,
-        endpoint,
-      },
-    });
-
-    return NextResponse.json({ message: 'Subscription deleted successfully' });
+    return ok({ message: "Suscripción eliminada correctamente" });
   } catch (error) {
-    console.error('Error deleting push subscription:', error);
-    return NextResponse.json(
-      { error: 'Error deleting subscription' },
-      { status: 500 }
-    );
+    return handleApiError(error, "DELETE /api/notifications/unsubscribe");
   }
 }

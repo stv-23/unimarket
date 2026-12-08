@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { IconArrowLeft } from "@/components/ui/Icons";
 
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState("");
@@ -26,47 +27,60 @@ export default function ForgotPasswordPage() {
       if (res.ok) {
         setMessage(data.message);
       } else {
-        setError(data.error || "Error al enviar el correo");
+        setError(data.error || "No se pudo procesar la solicitud");
       }
-    } catch (err) {
-      console.error("Error sending reset email:", err);
-      setError("Error de conexión");
+    } catch {
+      setError("Error de conexión con el servidor");
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <main className="flex flex-col items-center justify-center min-h-screen bg-blue-50 p-6">
-      <div className="bg-white p-6 rounded shadow-md w-full max-w-sm">
-        <h1 className="text-2xl font-bold mb-4 text-center">Recuperar Contraseña</h1>
-        <p className="text-sm text-gray-600 mb-4 text-center">
-          Ingresa tu correo electrónico y te enviaremos un enlace para restablecer tu contraseña.
+    <main className="flex flex-col items-center justify-center min-h-[calc(100vh-64px)] px-4 py-12">
+      <div className="bg-card p-8 rounded-2xl shadow-2xl border border-border w-full max-w-md">
+        <h1 className="text-2xl font-extrabold text-foreground text-center">
+          Recuperar Contraseña
+        </h1>
+        <p className="text-sm text-muted-foreground mt-2 mb-6 text-center">
+          Ingresa tu correo electrónico y te enviaremos un enlace seguro para restablecerla.
         </p>
-        
-        {message && <div className="bg-green-50 text-green-700 p-3 rounded mb-4 text-sm">{message}</div>}
-        {error && <div className="bg-red-50 text-red-600 p-3 rounded mb-4 text-sm">{error}</div>}
 
-        <form onSubmit={handleSubmit}>
+        {message && (
+          <div className="bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 p-3.5 rounded-xl mb-4 text-xs leading-relaxed">
+            {message}
+          </div>
+        )}
+        {error && (
+          <div className="bg-destructive/10 border border-destructive/30 text-destructive p-3.5 rounded-xl mb-4 text-xs">
+            {error}
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit} className="space-y-4">
           <input
             type="email"
             placeholder="correo@ejemplo.com"
             required
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            className="w-full p-3 border mb-4 rounded"
+            className="w-full p-3 bg-input border border-border rounded-xl text-sm text-foreground placeholder-muted-foreground focus:ring-2 focus:ring-primary outline-none"
           />
           <button
             type="submit"
             disabled={loading}
-            className="w-full bg-blue-600 text-white p-3 rounded hover:bg-blue-700 transition disabled:bg-blue-300"
+            className="w-full bg-primary text-primary-foreground p-3 rounded-xl font-bold text-sm hover:bg-blue-600 transition-colors disabled:opacity-50"
           >
-            {loading ? "Enviando..." : "Enviar enlace"}
+            {loading ? "Enviando..." : "Enviar enlace de recuperación"}
           </button>
         </form>
 
-        <div className="mt-4 text-center">
-          <Link href="/auth/login" className="text-sm text-blue-600 hover:underline">
+        <div className="mt-5 text-center">
+          <Link
+            href="/auth/login"
+            className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-primary transition-colors"
+          >
+            <IconArrowLeft className="w-3.5 h-3.5" />
             Volver al inicio de sesión
           </Link>
         </div>

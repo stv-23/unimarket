@@ -16,15 +16,31 @@ export default function CookiePolicy() {
       </button>
 
       {isOpen && (
-        <div className="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-          <div className="bg-card border border-border rounded-xl shadow-2xl max-w-3xl w-full max-h-[90vh] overflow-hidden flex flex-col">
-            <div className="p-6 border-b border-border">
-              <h2 className="text-2xl font-bold text-foreground">
-                Política de Cookies
-              </h2>
-              <p className="text-sm text-muted-foreground mt-1">
-                Última actualización: 25 de noviembre de 2025
-              </p>
+        <div
+          className="fixed inset-0 bg-black/75 backdrop-blur-sm flex items-center justify-center z-50 p-4"
+          onClick={() => setIsOpen(false)}
+        >
+          <div
+            className="bg-card border border-border rounded-2xl shadow-2xl max-w-3xl w-full max-h-[90vh] overflow-hidden flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="p-6 border-b border-border flex items-start justify-between gap-4">
+              <div>
+                <h2 className="text-2xl font-bold text-foreground">
+                  Política de Cookies
+                </h2>
+                <p className="text-sm text-muted-foreground mt-1">
+                  Última actualización: 25 de noviembre de 2025
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsOpen(false)}
+                className="p-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+                aria-label="Cerrar política de cookies"
+              >
+                ✕
+              </button>
             </div>
 
             <div className="p-6 overflow-y-auto flex-1 space-y-6 text-foreground">

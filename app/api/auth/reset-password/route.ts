@@ -1,31 +1,22 @@
-import { NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
-import bcrypt from "bcryptjs";
+import { parseJsonBody } from "@/lib/http/request";
+import { enforceRateLimit } from "@/lib/http/rate-limit";
+import { handleApiError, ok } from "@/lib/http/response";
+import { resetPasswordSchema } from "@/lib/validation/auth.schema";
+import { resetPasswordWithToken } from "@/lib/services/auth.service";
 
 export async function POST(req: Request) {
   try {
-    const { token, password } = await req.json();
-
-    const resetToken = await prisma.passwordResetToken.findUnique({
-      where: { token },
+    enforceRateLimit(req, {
+      namespace: "auth:reset-password",
+      maxRequests: 5,
+      windowMs: 15 * 60 * 1000,
     });
 
-    if (!resetToken || resetToken.expires < new Date()) {
-      return NextResponse.json({ error: "Invalid or expired token" }, { status: 400 });
-    }
+    const { token, password } = await parseJsonBody(req, resetPasswordSchema);
+    await resetPasswordWithToken(token, password);
 
-    const hashedPassword = await bcrypt.hash(password, 10);
-
-    await prisma.user.update({
-      where: { email: resetToken.email },
-      data: { password: hashedPassword },
-    });
-
-    // Delete used token
-    await prisma.passwordResetToken.delete({ where: { id: resetToken.id } });
-
-    return NextResponse.json({ message: "Password updated successfully" });
-  } catch {
-    return NextResponse.json({ error: "Error resetting password" }, { status: 500 });
+    return ok({ message: "Contraseña actualizada correctamente" });
+  } catch (error) {
+    return handleApiError(error, "POST /api/auth/reset-password");
   }
 }

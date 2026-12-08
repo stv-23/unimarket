@@ -1,18 +1,23 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import Image from "next/image";
+import { toast } from "sonner";
+import { useAuth } from "@/components/providers/AuthProvider";
+import Avatar from "@/components/ui/Avatar";
+import { IconArrowLeft, IconImage } from "@/components/ui/Icons";
 
 export default function EditProfilePage() {
   const router = useRouter();
-  const [loading, setLoading] = useState(true);
+  const { user, loading: authLoading, setUser } = useAuth();
+
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState("");
+
   const [formData, setFormData] = useState({
     name: "",
-    email: "",
     bio: "",
     university: "",
     birthDate: "",
@@ -22,43 +27,27 @@ export default function EditProfilePage() {
   const [previewUrl, setPreviewUrl] = useState<string>("");
 
   useEffect(() => {
-    const fetchUser = async () => {
-      try {
-        const res = await fetch("/api/auth/me");
-        if (res.ok) {
-          const data = await res.json();
-          const user = data.user;
-          
-          // Formatear fecha para input date (YYYY-MM-DD)
-          let formattedDate = "";
-          if (user.birthDate) {
-            formattedDate = new Date(user.birthDate).toISOString().split('T')[0];
-          }
+    if (!authLoading && !user) {
+      router.replace("/auth/login?redirect=/profile/edit");
+      return;
+    }
 
-          setFormData({
-            name: user.name || "",
-            email: user.email || "",
-            bio: user.bio || "",
-            university: user.university || "",
-            birthDate: formattedDate,
-            profilePicture: user.profilePicture || "",
-          });
-          
-          // Set preview URL if user has a profile picture
-          if (user.profilePicture) {
-            setPreviewUrl(user.profilePicture);
-          }
-        } else {
-          router.push("/auth/login");
-        }
-      } catch (error) {
-        console.error("Error fetching user", error);
-      } finally {
-        setLoading(false);
+    if (user) {
+      const formattedDate = user.birthDate
+        ? new Date(user.birthDate).toISOString().split("T")[0]
+        : "";
+      setFormData({
+        name: user.name || "",
+        bio: user.bio || "",
+        university: user.university || "",
+        birthDate: formattedDate,
+        profilePicture: user.profilePicture || "",
+      });
+      if (user.profilePicture) {
+        setPreviewUrl(user.profilePicture);
       }
-    };
-    fetchUser();
-  }, [router]);
+    }
+  }, [authLoading, user, router]);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     const { name, value } = e.target;
@@ -67,29 +56,26 @@ export default function EditProfilePage() {
 
   const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      // Validate file type
-      if (!file.type.startsWith("image/")) {
-        setError("Por favor selecciona un archivo de imagen válido");
-        return;
-      }
-      
-      // Validate file size (max 5MB)
-      if (file.size > 5 * 1024 * 1024) {
-        setError("La imagen debe ser menor a 5MB");
-        return;
-      }
-      
-      setSelectedImage(file);
-      setError("");
-      
-      // Create preview URL
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setPreviewUrl(reader.result as string);
-      };
-      reader.readAsDataURL(file);
+    if (!file) return;
+
+    if (!["image/jpeg", "image/png", "image/webp", "image/gif"].includes(file.type)) {
+      setError("Formato no soportado. Usa JPG, PNG, WEBP o GIF.");
+      return;
     }
+
+    if (file.size > 5 * 1024 * 1024) {
+      setError("La imagen debe ser menor a 5 MB.");
+      return;
+    }
+
+    setSelectedImage(file);
+    setError("");
+
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      setPreviewUrl(String(reader.result || ""));
+    };
+    reader.readAsDataURL(file);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -99,7 +85,6 @@ export default function EditProfilePage() {
 
     let profilePictureUrl = formData.profilePicture;
 
-    // Upload image if a new one was selected
     if (selectedImage) {
       setUploading(true);
       try {
@@ -111,19 +96,16 @@ export default function EditProfilePage() {
           body: imageFormData,
         });
 
-        if (uploadRes.ok) {
-          const uploadData = await uploadRes.json();
-          profilePictureUrl = uploadData.url;
-        } else {
-          const uploadError = await uploadRes.json();
-          setError(uploadError.error || "Error al subir la imagen");
+        const uploadData = await uploadRes.json();
+        if (!uploadRes.ok) {
+          setError(uploadData.error || "Error al subir la imagen");
           setSaving(false);
           setUploading(false);
           return;
         }
-      } catch (err) {
-        console.error("Error uploading image:", err);
-        setError("Error al subir la imagen");
+        profilePictureUrl = uploadData.url;
+      } catch {
+        setError("Error de conexión al subir la imagen");
         setSaving(false);
         setUploading(false);
         return;
@@ -132,224 +114,186 @@ export default function EditProfilePage() {
       }
     }
 
-    // Validación de edad básica en frontend
-    if (formData.birthDate) {
-        const birth = new Date(formData.birthDate);
-        const today = new Date();
-        let age = today.getFullYear() - birth.getFullYear();
-        const m = today.getMonth() - birth.getMonth();
-        if (m < 0 || (m === 0 && today.getDate() < birth.getDate())) {
-            age--;
-        }
-        if (age < 18) {
-            setError("Debes ser mayor de 18 años para usar esta plataforma.");
-            setSaving(false);
-            return;
-        }
-    }
-
     try {
       const res = await fetch("/api/user/update", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...formData, profilePicture: profilePictureUrl }),
+        body: JSON.stringify({
+          name: formData.name.trim(),
+          bio: formData.bio.trim() || null,
+          university: formData.university.trim() || null,
+          birthDate: formData.birthDate || null,
+          profilePicture: profilePictureUrl || null,
+        }),
       });
 
+      const data = await res.json();
       if (res.ok) {
+        setUser(data.user);
+        toast.success("Perfil actualizado correctamente");
         router.push("/profile");
-        router.refresh();
       } else {
-        const data = await res.json();
-        setError(data.message || "Error al actualizar perfil");
+        setError(data.error || data.message || "Error al actualizar perfil");
       }
-    } catch (err) {
-      console.error("Error updating profile:", err);
+    } catch {
       setError("Error de conexión");
     } finally {
       setSaving(false);
     }
   };
 
-  if (loading) return <div className="p-8 text-center">Cargando...</div>;
+  if (authLoading || !user) {
+    return (
+      <main className="max-w-lg mx-auto px-4 py-12">
+        <div className="h-96 bg-card border border-border rounded-2xl animate-pulse" />
+      </main>
+    );
+  }
 
   return (
+    <main className="max-w-lg mx-auto px-4 py-10 min-h-[calc(100vh-64px)]">
+      <Link
+        href="/profile"
+        className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground mb-6 transition-colors"
+      >
+        <IconArrowLeft className="w-4 h-4" />
+        Volver al Perfil
+      </Link>
 
-    <div className="min-h-screen bg-background flex flex-col justify-center py-12 sm:px-6 lg:px-8">
-      <div className="sm:mx-auto sm:w-full sm:max-w-md">
-        <h2 className="mt-6 text-center text-3xl font-extrabold text-primary">
-          Editar Perfil
-        </h2>
-      </div>
+      <h1 className="text-3xl font-extrabold text-foreground mb-6 tracking-tight">
+        Editar Perfil
+      </h1>
 
-      <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md">
-        <div className="bg-card py-8 px-4 shadow-2xl border border-border sm:rounded-xl sm:px-10">
-          <form className="space-y-6" onSubmit={handleSubmit}>
-            {error && (
-              <div className="bg-destructive/10 border-l-4 border-destructive p-4 rounded-r-lg">
-                <div className="flex">
-                  <div className="ml-3">
-                    <p className="text-sm text-destructive font-medium">{error}</p>
-                  </div>
-                </div>
-              </div>
-            )}
+      <form
+        onSubmit={handleSubmit}
+        className="bg-card p-6 sm:p-8 rounded-2xl shadow-xl border border-border space-y-5"
+      >
+        {error && (
+          <div className="bg-destructive/10 border border-destructive/30 p-3.5 rounded-xl text-sm text-destructive font-medium">
+            {error}
+          </div>
+        )}
 
-            {/* Profile Picture Upload */}
+        <div>
+          <label className="block text-sm font-medium text-foreground mb-2">Foto de Perfil</label>
+          <div className="flex items-center gap-5">
+            <Avatar name={formData.name || user.name} src={previewUrl || null} size="lg" />
             <div>
-              <label className="block text-sm font-medium text-muted-foreground mb-2">
-                Foto de Perfil
-              </label>
-              <div className="flex items-center gap-6">
-                {/* Preview */}
-                <div className="relative">
-                  {previewUrl ? (
-                    <Image
-                      src={previewUrl}
-                      alt="Preview"
-                      width={96}
-                      height={96}
-                      className="rounded-full object-cover border-4 border-primary/20"
-                      unoptimized={!!selectedImage} // Skip optimization for local preview blobs
-                    />
-                  ) : (
-                    <div className="w-24 h-24 rounded-full bg-primary/10 flex items-center justify-center border-4 border-primary/20">
-                      <span className="text-3xl font-bold text-primary">
-                        {formData.name.charAt(0).toUpperCase() || "?"}
-                      </span>
-                    </div>
-                  )}
-                </div>
-                
-                {/* Upload Button */}
-                <div className="flex-1">
-                  <input
-                    type="file"
-                    id="profile-picture"
-                    accept="image/*"
-                    onChange={handleImageChange}
-                    className="hidden"
-                  />
-                  <label
-                    htmlFor="profile-picture"
-                    className="cursor-pointer inline-flex items-center px-4 py-2 border border-border rounded-lg shadow-sm text-sm font-medium text-foreground bg-muted hover:bg-muted/80 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary transition-all"
-                  >
-                    <svg className="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                    </svg>
-                    {selectedImage ? "Cambiar Imagen" : "Seleccionar Imagen"}
-                  </label>
-                  <p className="mt-2 text-xs text-muted-foreground">
-                    PNG, JPG, GIF hasta 5MB
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            <div>
-              <label htmlFor="name" className="block text-sm font-medium text-muted-foreground">
-                Nombre Completo
-              </label>
-              <div className="mt-1">
-                <input
-                  id="name"
-                  name="name"
-                  type="text"
-                  required
-                  value={formData.name}
-                  onChange={handleChange}
-                  className="appearance-none block w-full px-3 py-2 bg-input border border-border rounded-lg shadow-sm placeholder-muted-foreground text-foreground focus:outline-none focus:ring-primary focus:border-primary sm:text-sm transition-all"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label htmlFor="email" className="block text-sm font-medium text-muted-foreground">
-                Correo Electrónico
-              </label>
-              <div className="mt-1">
-                <input
-                  id="email"
-                  name="email"
-                  type="email"
-                  required
-                  value={formData.email}
-                  onChange={handleChange}
-                  className="appearance-none block w-full px-3 py-2 bg-input border border-border rounded-lg shadow-sm placeholder-muted-foreground text-foreground focus:outline-none focus:ring-primary focus:border-primary sm:text-sm transition-all"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label htmlFor="university" className="block text-sm font-medium text-muted-foreground">
-                Universidad / Instituto
-              </label>
-              <div className="mt-1">
-                <input
-                  id="university"
-                  name="university"
-                  type="text"
-                  placeholder="Ej: Universidad Nacional"
-                  value={formData.university}
-                  onChange={handleChange}
-                  className="appearance-none block w-full px-3 py-2 bg-input border border-border rounded-lg shadow-sm placeholder-muted-foreground text-foreground focus:outline-none focus:ring-primary focus:border-primary sm:text-sm transition-all"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label htmlFor="birthDate" className="block text-sm font-medium text-muted-foreground">
-                Fecha de Nacimiento
-              </label>
-              <div className="mt-1">
-                <input
-                  id="birthDate"
-                  name="birthDate"
-                  type="date"
-                  required
-                  value={formData.birthDate}
-                  onChange={handleChange}
-                  className="appearance-none block w-full px-3 py-2 bg-input border border-border rounded-lg shadow-sm placeholder-muted-foreground text-foreground focus:outline-none focus:ring-primary focus:border-primary sm:text-sm transition-all"
-                />
-              </div>
-              <p className="mt-1 text-xs text-muted-foreground">Debes ser mayor de 18 años.</p>
-            </div>
-
-            <div>
-              <label htmlFor="bio" className="block text-sm font-medium text-muted-foreground">
-                Presentación / Biografía
-              </label>
-              <div className="mt-1">
-                <textarea
-                  id="bio"
-                  name="bio"
-                  rows={3}
-                  placeholder="Cuéntanos un poco sobre ti..."
-                  value={formData.bio}
-                  onChange={handleChange}
-                  className="appearance-none block w-full px-3 py-2 bg-input border border-border rounded-lg shadow-sm placeholder-muted-foreground text-foreground focus:outline-none focus:ring-primary focus:border-primary sm:text-sm transition-all"
-                />
-              </div>
-            </div>
-
-            <div className="flex gap-4 pt-4">
-              <button
-                type="button"
-                onClick={() => router.back()}
-                className="w-full flex justify-center py-2 px-4 border border-border rounded-lg shadow-sm text-sm font-medium text-foreground bg-muted hover:bg-muted/80 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary transition-all"
+              <input
+                type="file"
+                id="profile-picture"
+                accept="image/jpeg,image/png,image/webp,image/gif"
+                onChange={handleImageChange}
+                className="hidden"
+              />
+              <label
+                htmlFor="profile-picture"
+                className="cursor-pointer inline-flex items-center gap-2 px-4 py-2 border border-border rounded-xl text-sm font-medium text-foreground bg-secondary hover:bg-slate-700 transition-colors"
               >
-                Cancelar
-              </button>
-              <button
-                type="submit"
-                disabled={saving || uploading}
-                className="w-full flex justify-center py-2 px-4 border border-transparent rounded-lg shadow-lg shadow-blue-900/20 text-sm font-bold text-primary-foreground bg-primary hover:bg-blue-600 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary disabled:opacity-50 transition-all"
-              >
-                {uploading ? "Subiendo imagen..." : saving ? "Guardando..." : "Guardar Cambios"}
-              </button>
+                <IconImage className="w-4 h-4" />
+                {selectedImage ? "Cambiar Imagen" : "Seleccionar Imagen"}
+              </label>
+              <p className="mt-1.5 text-xs text-muted-foreground">JPG, PNG, WEBP o GIF (máx. 5 MB)</p>
             </div>
-          </form>
+          </div>
         </div>
-      </div>
-    </div>
+
+        <div>
+          <label htmlFor="name" className="block text-sm font-medium text-foreground mb-1">
+            Nombre Completo
+          </label>
+          <input
+            id="name"
+            name="name"
+            type="text"
+            required
+            minLength={2}
+            maxLength={80}
+            value={formData.name}
+            onChange={handleChange}
+            className="w-full px-3.5 py-2.5 bg-input border border-border rounded-xl text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+          />
+        </div>
+
+        <div>
+          <label className="block text-sm font-medium text-muted-foreground mb-1">
+            Correo Electrónico (no editable)
+          </label>
+          <input
+            type="email"
+            disabled
+            value={user.email}
+            className="w-full px-3.5 py-2.5 bg-muted/50 border border-border rounded-xl text-muted-foreground text-sm cursor-not-allowed"
+          />
+        </div>
+
+        <div>
+          <label htmlFor="university" className="block text-sm font-medium text-foreground mb-1">
+            Universidad / Instituto
+          </label>
+          <input
+            id="university"
+            name="university"
+            type="text"
+            maxLength={120}
+            placeholder="Ej: Universidad Nacional"
+            value={formData.university}
+            onChange={handleChange}
+            className="w-full px-3.5 py-2.5 bg-input border border-border rounded-xl text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+          />
+        </div>
+
+        <div>
+          <label htmlFor="birthDate" className="block text-sm font-medium text-foreground mb-1">
+            Fecha de Nacimiento
+          </label>
+          <input
+            id="birthDate"
+            name="birthDate"
+            type="date"
+            value={formData.birthDate}
+            onChange={handleChange}
+            className="w-full px-3.5 py-2.5 bg-input border border-border rounded-xl text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+          />
+          <p className="mt-1 text-xs text-muted-foreground">Debes ser mayor de 18 años.</p>
+        </div>
+
+        <div>
+          <div className="flex justify-between items-center mb-1">
+            <label htmlFor="bio" className="block text-sm font-medium text-foreground">
+              Biografía
+            </label>
+            <span className="text-xs text-muted-foreground">{formData.bio.length}/500</span>
+          </div>
+          <textarea
+            id="bio"
+            name="bio"
+            rows={3}
+            maxLength={500}
+            placeholder="Cuéntanos sobre tu carrera o qué sueles vender..."
+            value={formData.bio}
+            onChange={handleChange}
+            className="w-full px-3.5 py-2.5 bg-input border border-border rounded-xl text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+          />
+        </div>
+
+        <div className="flex gap-3 pt-2">
+          <button
+            type="button"
+            onClick={() => router.back()}
+            className="w-full py-2.5 px-4 border border-border rounded-xl text-sm font-medium text-foreground bg-secondary hover:bg-slate-700 transition-colors"
+          >
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            disabled={saving || uploading}
+            className="w-full py-2.5 px-4 rounded-xl shadow-lg shadow-blue-950/40 text-sm font-bold text-primary-foreground bg-primary hover:bg-blue-600 disabled:opacity-50 transition-colors"
+          >
+            {uploading ? "Subiendo foto..." : saving ? "Guardando..." : "Guardar Cambios"}
+          </button>
+        </div>
+      </form>
+    </main>
   );
 }

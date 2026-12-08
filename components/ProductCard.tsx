@@ -1,38 +1,70 @@
 import Link from "next/link";
 import Image from "next/image";
-
-interface Product {
-  id: number;
-  title: string;
-  price: number;
-  imageUrl: string;
-  category: { name: string };
-  seller: { name: string };
-}
+import type { Product } from "@/lib/types";
+import { formatCurrency } from "@/lib/utils/format";
+import Avatar from "./ui/Avatar";
+import Badge from "./ui/Badge";
 
 export default function ProductCard({ product }: { product: Product }) {
   return (
-    <Link href={`/market/${product.id}`} className="group">
-      <div className="bg-card rounded-xl shadow-lg border border-border overflow-hidden hover:shadow-2xl hover:shadow-blue-900/20 transition-all duration-300 transform hover:-translate-y-1">
-        <div className="aspect-w-1 aspect-h-1 w-full overflow-hidden bg-muted xl:aspect-w-7 xl:aspect-h-8 h-48 relative">
+    <Link href={`/market/${product.id}`} className="group block h-full">
+      <article className="h-full bg-card rounded-2xl border border-border/90 overflow-hidden flex flex-col hover:border-primary/50 hover:shadow-xl hover:shadow-blue-950/30 transition-all duration-300 hover:-translate-y-1">
+        <div className="relative w-full h-52 bg-muted overflow-hidden">
           <Image
             src={product.imageUrl}
             alt={product.title}
             fill
-            className="object-cover object-center group-hover:opacity-90 transition-opacity"
+            sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
+            className={`object-cover object-center transition-transform duration-500 group-hover:scale-105 ${
+              product.isSold ? "grayscale opacity-65" : ""
+            }`}
           />
-          <div className="absolute top-2 right-2 bg-background/80 backdrop-blur-md px-2 py-1 rounded text-xs font-semibold text-foreground border border-border">
-            {product.category.name}
+          <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-slate-950/70 to-transparent pointer-events-none" />
+
+          <div className="absolute top-3 left-3 flex items-center gap-1.5">
+            <Badge variant="neutral" className="backdrop-blur-md bg-slate-950/75 border-slate-700/80 text-slate-100">
+              {product.category.name}
+            </Badge>
+          </div>
+
+          {product.isSold && (
+            <div className="absolute top-3 right-3">
+              <Badge variant="danger" className="backdrop-blur-md shadow-sm">
+                Vendido
+              </Badge>
+            </div>
+          )}
+        </div>
+
+        <div className="p-4 flex-1 flex flex-col justify-between gap-3">
+          <div>
+            <h3 className="text-base font-bold text-foreground line-clamp-1 group-hover:text-primary transition-colors">
+              {product.title}
+            </h3>
+            <p className="mt-1 text-2xl font-extrabold text-primary tracking-tight">
+              {formatCurrency(product.price)}
+            </p>
+          </div>
+
+          <div className="pt-3 border-t border-border/70 flex items-center gap-2.5">
+            <Avatar
+              name={product.seller.name}
+              src={product.seller.profilePicture}
+              size="sm"
+            />
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-medium text-foreground truncate">
+                {product.seller.name}
+              </p>
+              {product.seller.university && (
+                <p className="text-[11px] text-muted-foreground truncate">
+                  {product.seller.university}
+                </p>
+              )}
+            </div>
           </div>
         </div>
-        <div className="p-4">
-          <h3 className="mt-1 text-lg font-bold text-foreground truncate">{product.title}</h3>
-          <p className="mt-1 text-sm text-muted-foreground truncate">Vendedor: {product.seller.name}</p>
-          <div className="mt-3 flex items-center justify-between">
-            <p className="text-xl font-extrabold text-primary">${product.price.toFixed(2)}</p>
-          </div>
-        </div>
-      </div>
+      </article>
     </Link>
   );
 }

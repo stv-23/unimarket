@@ -1,207 +1,300 @@
 "use client";
 
-import { useState, useEffect, useRef, Suspense } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import { toast } from "sonner";
+import { useAuth } from "@/components/providers/AuthProvider";
 import NotificationPrompt from "@/components/NotificationPrompt";
-
-interface User {
-  id: number;
-  name: string;
-}
-
-interface Message {
-  id: number;
-  content: string;
-  createdAt: string;
-  senderId: number;
-}
-
-interface Conversation {
-  id: number;
-  users: User[];
-  messages: Message[];
-}
+import Avatar from "@/components/ui/Avatar";
+import { formatMessageTime } from "@/lib/utils/format";
+import { IconArrowLeft, IconMessage, IconSend } from "@/components/ui/Icons";
+import type { Conversation, Message } from "@/lib/types";
 
 function ChatContent() {
   const searchParams = useSearchParams();
   const initialConversationId = searchParams.get("id");
+  const { user: currentUser, refreshUnreadCount } = useAuth();
 
   const [conversations, setConversations] = useState<Conversation[]>([]);
-  const [selectedConversation, setSelectedConversation] = useState<Conversation | null>(null);
+  const [selectedId, setSelectedId] = useState<number | null>(
+    initialConversationId ? Number(initialConversationId) : null
+  );
   const [messages, setMessages] = useState<Message[]>([]);
   const [newMessage, setNewMessage] = useState("");
-  const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [sending, setSending] = useState(false);
+  const [loadingConversations, setLoadingConversations] = useState(true);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
-  // Fetch current user
-  useEffect(() => {
-    fetch("/api/auth/me").then(res => res.json()).then(data => setCurrentUser(data.user));
-  }, []);
+  const selectedConversation =
+    conversations.find((c) => c.id === selectedId) ?? null;
 
-  // Fetch conversations
-  useEffect(() => {
-    const fetchConversations = async () => {
-      const res = await fetch("/api/chat");
-      if (res.ok) {
-        const data = await res.json();
-        setConversations(data);
-        if (initialConversationId && !selectedConversation) {
-          const found = data.find((c: Conversation) => c.id === parseInt(initialConversationId));
-          if (found) setSelectedConversation(found);
+  const fetchConversations = useCallback(async () => {
+    try {
+      const res = await fetch("/api/chat", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = (await res.json()) as Conversation[];
+      setConversations(data);
+
+      if (initialConversationId) {
+        const parsedId = Number(initialConversationId);
+        if (data.some((c) => c.id === parsedId)) {
+          setSelectedId((prev) => prev ?? parsedId);
         }
       }
-    };
-    fetchConversations();
-    const interval = setInterval(fetchConversations, 5000); // Poll for new conversations
-    return () => clearInterval(interval);
-  }, [initialConversationId, selectedConversation]);
+    } catch {
+      // Ignore transient polling error
+    } finally {
+      setLoadingConversations(false);
+    }
+  }, [initialConversationId]);
 
-  // Fetch messages for selected conversation
   useEffect(() => {
-    if (!selectedConversation) return;
+    if (!currentUser) return;
+    fetchConversations();
+    const interval = setInterval(fetchConversations, 5000);
+    return () => clearInterval(interval);
+  }, [currentUser, fetchConversations]);
+
+  useEffect(() => {
+    if (!selectedId || !currentUser) {
+      setMessages([]);
+      return;
+    }
 
     const fetchMessages = async () => {
-      const res = await fetch(`/api/chat/${selectedConversation.id}`);
-      if (res.ok) {
-        setMessages(await res.json());
+      try {
+        const res = await fetch(`/api/chat/${selectedId}`, { cache: "no-store" });
+        if (res.ok) {
+          setMessages(await res.json());
+        }
+      } catch {
+        // Ignore transient polling error
       }
     };
 
     const markAsRead = async () => {
       try {
-        await fetch(`/api/chat/${selectedConversation.id}/read`, {
-          method: "PATCH",
-        });
-      } catch (error) {
-        console.error("Error marking messages as read", error);
+        await fetch(`/api/chat/${selectedId}/read`, { method: "PATCH" });
+        await refreshUnreadCount();
+      } catch {
+        // Ignore
       }
     };
 
     fetchMessages();
-    markAsRead(); // Mark messages as read when opening conversation
-    const interval = setInterval(fetchMessages, 3000); // Poll for new messages
+    markAsRead();
+    const interval = setInterval(fetchMessages, 3000);
     return () => clearInterval(interval);
-  }, [selectedConversation]);
+  }, [selectedId, currentUser, refreshUnreadCount]);
 
-  // Scroll to bottom
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
   const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newMessage.trim() || !selectedConversation) return;
+    const content = newMessage.trim();
+    if (!content || !selectedId || sending) return;
 
+    setSending(true);
     try {
-      const res = await fetch(`/api/chat/${selectedConversation.id}`, {
+      const res = await fetch(`/api/chat/${selectedId}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ content: newMessage }),
+        body: JSON.stringify({ content }),
       });
 
       if (res.ok) {
+        const msg = (await res.json()) as Message;
         setNewMessage("");
-        // Optimistic update or wait for poll
-        const msg = await res.json();
-        setMessages((prev: Message[]) => [...prev, { ...msg, sender: currentUser }]);
+        setMessages((prev) => [...prev, msg]);
+        fetchConversations();
+      } else {
+        const err = await res.json().catch(() => ({}));
+        toast.error(err.error || "No se pudo enviar el mensaje");
       }
-    } catch (error) {
-      console.error("Error sending message", error);
+    } catch {
+      toast.error("Error de conexión al enviar el mensaje");
+    } finally {
+      setSending(false);
     }
   };
 
   const getOtherUser = (conversation: Conversation) => {
-    if (!currentUser) return { name: "Usuario" };
-    return conversation.users.find((u) => u.id !== currentUser.id) || { name: "Desconocido" };
+    if (!currentUser) return { id: 0, name: "Usuario", profilePicture: null, university: null };
+    return (
+      conversation.users.find((u) => u.id !== currentUser.id) ?? {
+        id: 0,
+        name: "Usuario",
+        profilePicture: null,
+        university: null,
+      }
+    );
   };
 
   return (
     <>
       <NotificationPrompt />
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 h-[calc(100vh-64px)] flex gap-6 bg-background">
-        {/* Sidebar List */}
-        <div className="w-1/3 bg-card rounded-xl shadow-xl border border-border overflow-hidden flex flex-col">
-          <div className="p-4 border-b border-border bg-card/50">
-            <h2 className="text-lg font-bold text-primary">Mensajes</h2>
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 h-[calc(100vh-64px)] flex gap-5">
+        {/* Conversation list */}
+        <section
+          className={`${
+            selectedConversation ? "hidden md:flex" : "flex"
+          } w-full md:w-80 lg:w-96 bg-card rounded-2xl shadow-xl border border-border overflow-hidden flex-col shrink-0`}
+        >
+          <div className="px-5 py-4 border-b border-border flex items-center justify-between">
+            <h1 className="text-lg font-bold text-foreground">Mensajes</h1>
+            <span className="text-xs text-muted-foreground">
+              {conversations.length} chat{conversations.length === 1 ? "" : "s"}
+            </span>
           </div>
-          <div className="flex-1 overflow-y-auto">
-            {conversations.length === 0 ? (
-              <p className="p-4 text-muted-foreground text-center">No tienes conversaciones.</p>
+
+          <div className="flex-1 overflow-y-auto divide-y divide-border/70">
+            {loadingConversations ? (
+              <div className="p-4 space-y-3">
+                {[1, 2, 3].map((i) => (
+                  <div key={i} className="h-14 bg-muted rounded-xl animate-pulse" />
+                ))}
+              </div>
+            ) : conversations.length === 0 ? (
+              <div className="p-8 text-center text-muted-foreground text-sm">
+                <IconMessage className="w-8 h-8 mx-auto mb-2 opacity-50" />
+                No tienes conversaciones aún. Contacta a un vendedor desde el Mercado.
+              </div>
             ) : (
-              conversations.map((conv) => (
-                <div
-                  key={conv.id}
-                  onClick={() => setSelectedConversation(conv)}
-                  className={`p-4 border-b border-border cursor-pointer hover:bg-muted/50 transition-colors ${
-                    selectedConversation?.id === conv.id ? "bg-muted border-l-4 border-l-primary" : ""
-                  }`}
-                >
-                  <h3 className="font-bold text-foreground">{getOtherUser(conv).name}</h3>
-                  <p className="text-sm text-muted-foreground truncate">
-                    {conv.messages[0]?.content || "Nueva conversación"}
-                  </p>
-                </div>
-              ))
+              conversations.map((conv) => {
+                const other = getOtherUser(conv);
+                const lastMsg = conv.messages[0];
+                const isSelected = selectedId === conv.id;
+
+                return (
+                  <button
+                    key={conv.id}
+                    type="button"
+                    onClick={() => setSelectedId(conv.id)}
+                    className={`w-full text-left p-4 flex items-center gap-3 hover:bg-muted/50 transition-colors ${
+                      isSelected ? "bg-primary/10 border-l-4 border-l-primary" : ""
+                    }`}
+                  >
+                    <Avatar name={other.name} src={other.profilePicture} size="md" />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="font-semibold text-sm text-foreground truncate">
+                          {other.name}
+                        </p>
+                        {lastMsg && (
+                          <span className="text-[11px] text-muted-foreground shrink-0">
+                            {formatMessageTime(lastMsg.createdAt)}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-muted-foreground truncate mt-0.5">
+                        {lastMsg?.content || "Nueva conversación"}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })
             )}
           </div>
-        </div>
+        </section>
 
-        {/* Chat Window */}
-        <div className="flex-1 bg-card rounded-xl shadow-xl border border-border flex flex-col overflow-hidden">
+        {/* Active chat thread */}
+        <section
+          className={`${
+            selectedConversation ? "flex" : "hidden md:flex"
+          } flex-1 bg-card rounded-2xl shadow-xl border border-border flex-col overflow-hidden`}
+        >
           {selectedConversation ? (
             <>
-              <div className="p-4 border-b border-border bg-card/50 flex justify-between items-center">
-                <h2 className="text-lg font-bold text-foreground">
-                  {getOtherUser(selectedConversation).name}
-                </h2>
-              </div>
-              
-              <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-background/50">
-                {messages.map((msg) => {
-                  const isMe = msg.senderId === currentUser?.id;
-                  return (
-                    <div key={msg.id} className={`flex ${isMe ? "justify-end" : "justify-start"}`}>
-                      <div
-                        className={`max-w-xs lg:max-w-md px-4 py-2 rounded-2xl shadow-sm ${
-                          isMe ? "bg-primary text-primary-foreground rounded-br-none" : "bg-muted text-foreground rounded-bl-none"
-                        }`}
-                      >
-                        <p>{msg.content}</p>
-                        <span className={`text-xs block mt-1 ${isMe ? "text-blue-100" : "text-muted-foreground"}`}>
-                          {new Date(msg.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                        </span>
-                      </div>
+              {(() => {
+                const other = getOtherUser(selectedConversation);
+                return (
+                  <div className="px-5 py-3.5 border-b border-border flex items-center gap-3 bg-card/80">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedId(null)}
+                      className="md:hidden p-1.5 -ml-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted"
+                      aria-label="Volver a conversaciones"
+                    >
+                      <IconArrowLeft className="w-5 h-5" />
+                    </button>
+                    <Avatar name={other.name} src={other.profilePicture} size="sm" />
+                    <div className="min-w-0">
+                      <h2 className="text-base font-bold text-foreground truncate">{other.name}</h2>
+                      {other.university && (
+                        <p className="text-xs text-muted-foreground truncate">{other.university}</p>
+                      )}
                     </div>
-                  );
-                })}
+                  </div>
+                );
+              })()}
+
+              <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-3 bg-background/40">
+                {messages.length === 0 ? (
+                  <div className="h-full flex items-center justify-center text-sm text-muted-foreground">
+                    Envía el primer mensaje para iniciar la conversación.
+                  </div>
+                ) : (
+                  messages.map((msg) => {
+                    const isMe = msg.senderId === currentUser?.id;
+                    return (
+                      <div key={msg.id} className={`flex ${isMe ? "justify-end" : "justify-start"}`}>
+                        <div
+                          className={`max-w-[80%] sm:max-w-md px-4 py-2.5 rounded-2xl shadow-sm ${
+                            isMe
+                              ? "bg-primary text-primary-foreground rounded-br-sm"
+                              : "bg-secondary text-foreground rounded-bl-sm border border-border"
+                          }`}
+                        >
+                          <p className="text-sm whitespace-pre-wrap break-words">{msg.content}</p>
+                          <span
+                            className={`text-[10px] block mt-1 text-right ${
+                              isMe ? "text-blue-100/80" : "text-muted-foreground"
+                            }`}
+                          >
+                            {formatMessageTime(msg.createdAt)}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
                 <div ref={messagesEndRef} />
               </div>
 
-              <form onSubmit={handleSendMessage} className="p-4 bg-card border-t border-border flex gap-2">
+              <form
+                onSubmit={handleSendMessage}
+                className="p-3.5 sm:p-4 bg-card border-t border-border flex items-center gap-2.5"
+              >
                 <input
                   type="text"
                   value={newMessage}
                   onChange={(e) => setNewMessage(e.target.value)}
+                  maxLength={2000}
                   placeholder="Escribe un mensaje..."
-                  className="flex-1 bg-input border border-border rounded-full px-4 py-2 text-foreground placeholder-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary transition-all"
+                  className="flex-1 bg-input border border-border rounded-full px-4 py-2.5 text-sm text-foreground placeholder-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary"
                 />
                 <button
                   type="submit"
-                  disabled={!newMessage.trim()}
-                  className="bg-primary text-primary-foreground rounded-full p-2 hover:bg-blue-600 disabled:opacity-50 disabled:cursor-not-allowed transition-all shadow-lg shadow-blue-900/20"
+                  disabled={!newMessage.trim() || sending}
+                  aria-label="Enviar mensaje"
+                  className="bg-primary text-primary-foreground rounded-full p-2.5 hover:bg-blue-600 disabled:opacity-40 disabled:cursor-not-allowed transition-colors shadow-lg shadow-blue-950/40"
                 >
-                  <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-6 h-6">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M6 12L3.269 3.126A59.768 59.768 0 0121.485 12 59.77 59.77 0 013.27 20.876L5.999 12zm0 0h7.5" />
-                  </svg>
+                  <IconSend className="w-5 h-5" />
                 </button>
               </form>
             </>
           ) : (
-            <div className="flex-1 flex items-center justify-center bg-background/50 text-muted-foreground">
-              <p>Selecciona una conversación para comenzar a chatear.</p>
+            <div className="flex-1 flex flex-col items-center justify-center text-muted-foreground p-8 text-center">
+              <IconMessage className="w-12 h-12 mb-3 opacity-40" />
+              <p className="text-base font-medium text-foreground">Tus mensajes</p>
+              <p className="text-sm mt-1">
+                Selecciona una conversación de la izquierda para comenzar a chatear.
+              </p>
             </div>
           )}
-        </div>
+        </section>
       </main>
     </>
   );
@@ -209,7 +302,13 @@ function ChatContent() {
 
 export default function ChatPage() {
   return (
-    <Suspense fallback={<div className="flex justify-center items-center h-screen">Cargando chat...</div>}>
+    <Suspense
+      fallback={
+        <div className="flex justify-center items-center h-[calc(100vh-64px)] text-muted-foreground">
+          Cargando mensajes...
+        </div>
+      }
+    >
       <ChatContent />
     </Suspense>
   );

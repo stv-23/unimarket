@@ -1,82 +1,85 @@
 "use client";
 
-import { useState } from 'react';
-import { useNotifications } from '@/lib/useNotifications';
+import { useState, useSyncExternalStore } from "react";
+import { useNotifications } from "@/lib/useNotifications";
+import { IconX } from "./ui/Icons";
+
+const STORAGE_KEY = "notificationPromptDismissed";
+
+function subscribeToHydration() {
+  return () => {};
+}
 
 export default function NotificationPrompt() {
   const { permission, isSupported, isSubscribed, isLoading, requestPermission } = useNotifications();
-  const [isDismissed, setIsDismissed] = useState(() => {
-    // Initialize from localStorage
-    if (typeof window !== 'undefined') {
-      return localStorage.getItem('notificationPromptDismissed') === 'true';
-    }
-    return false;
-  });
+  const isClient = useSyncExternalStore(
+    subscribeToHydration,
+    () => true,
+    () => false
+  );
+  const [dismissedInSession, setDismissedInSession] = useState(false);
+
+  const isPersistedDismissed = isClient
+    ? window.localStorage.getItem(STORAGE_KEY) === "true"
+    : true;
+  const isDismissed = dismissedInSession || isPersistedDismissed;
 
   const handleEnable = async () => {
     const success = await requestPermission();
     if (success) {
-      setIsDismissed(true);
-      localStorage.setItem('notificationPromptDismissed', 'true');
+      setDismissedInSession(true);
+      window.localStorage.setItem(STORAGE_KEY, "true");
     }
   };
 
   const handleDismiss = () => {
-    setIsDismissed(true);
-    localStorage.setItem('notificationPromptDismissed', 'true');
+    setDismissedInSession(true);
+    window.localStorage.setItem(STORAGE_KEY, "true");
   };
 
-  // Don't show if:
-  // - Not supported
-  // - Already subscribed
-  // - Permission already denied
-  // - User dismissed the prompt
-  if (!isSupported || isSubscribed || permission === 'denied' || isDismissed) {
-    return null;
-  }
-
-  // Don't show if permission already granted (will auto-subscribe)
-  if (permission === 'granted') {
+  if (!isClient || !isSupported || isSubscribed || permission !== "default" || isDismissed) {
     return null;
   }
 
   return (
-    <div className="bg-gradient-to-r from-blue-600 to-blue-700 text-white px-4 py-3 shadow-lg border-b border-blue-500">
-      <div className="max-w-7xl mx-auto flex items-center justify-between gap-4">
-        <div className="flex items-center gap-3 flex-1">
-          <svg 
-            xmlns="http://www.w3.org/2000/svg" 
-            fill="none" 
-            viewBox="0 0 24 24" 
-            strokeWidth={1.5} 
-            stroke="currentColor" 
-            className="w-6 h-6 flex-shrink-0"
+    <div className="bg-gradient-to-r from-blue-600/95 to-indigo-600/95 text-white px-4 py-2.5 border-b border-blue-400/30">
+      <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            fill="none"
+            viewBox="0 0 24 24"
+            strokeWidth={1.8}
+            stroke="currentColor"
+            className="w-5 h-5 shrink-0"
           >
-            <path 
-              strokeLinecap="round" 
-              strokeLinejoin="round" 
-              d="M14.857 17.082a23.848 23.848 0 005.454-1.31A8.967 8.967 0 0118 9.75v-.7V9A6 6 0 006 9v.75a8.967 8.967 0 01-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 01-5.714 0m5.714 0a3 3 0 11-5.714 0" 
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              d="M14.857 17.082a23.848 23.848 0 005.454-1.31A8.967 8.967 0 0118 9.75v-.7V9A6 6 0 006 9v.75a8.967 8.967 0 01-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 01-5.714 0m5.714 0a3 3 0 11-5.714 0"
             />
           </svg>
-          <div>
-            <p className="font-semibold text-sm">Activa las notificaciones</p>
-            <p className="text-xs text-blue-100">Recibe alertas cuando lleguen nuevos mensajes</p>
-          </div>
+          <p className="text-xs sm:text-sm">
+            <span className="font-semibold">Activa las notificaciones push</span> para enterarte al instante cuando recibas mensajes.
+          </p>
         </div>
-        
-        <div className="flex items-center gap-2">
+
+        <div className="flex items-center gap-2 ml-auto">
           <button
+            type="button"
             onClick={handleEnable}
             disabled={isLoading}
-            className="bg-white text-blue-600 px-4 py-2 rounded-lg font-semibold text-sm hover:bg-blue-50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed shadow-sm"
+            className="bg-white text-blue-700 px-3.5 py-1.5 rounded-lg font-semibold text-xs hover:bg-blue-50 transition-colors disabled:opacity-50"
           >
-            {isLoading ? 'Activando...' : 'Activar'}
+            {isLoading ? "Activando..." : "Activar"}
           </button>
           <button
+            type="button"
             onClick={handleDismiss}
-            className="text-blue-100 hover:text-white px-3 py-2 rounded-lg text-sm transition-colors"
+            className="p-1.5 text-blue-100 hover:text-white rounded-lg transition-colors"
+            aria-label="Cerrar aviso de notificaciones"
           >
-            Ahora no
+            <IconX className="w-4 h-4" />
           </button>
         </div>
       </div>

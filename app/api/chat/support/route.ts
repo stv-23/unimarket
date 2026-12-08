@@ -1,28 +1,58 @@
-import { openai } from '@ai-sdk/openai';
-import { streamText } from 'ai';
+import { openai } from "@ai-sdk/openai";
+import { convertToModelMessages, streamText, type UIMessage } from "ai";
+import { requireAuth } from "@/lib/auth/session";
+import { env } from "@/lib/config/env";
+import { AppError, ValidationError } from "@/lib/http/errors";
+import { enforceRateLimit } from "@/lib/http/rate-limit";
+import { handleApiError } from "@/lib/http/response";
 
-// Allow streaming responses up to 30 seconds
 export const maxDuration = 30;
 
+const SYSTEM_PROMPT = `Eres el asistente de soporte oficial de UniMarket, un marketplace universitario para comprar, vender e intercambiar productos entre estudiantes.
+
+Reglas y conocimiento de la plataforma:
+- Navegación: "Mercado" (/market) muestra productos con búsqueda, categorías y ordenamiento; "Vender" (/market/create) permite publicar productos con foto; "Mensajes" (/chat) permite chatear con vendedores; "Mi Perfil" (/profile) permite gestionar publicaciones activas, vendidas y datos personales.
+- Seguridad: Recomienda siempre reunirse en lugares públicos dentro del campus, revisar el producto antes de pagar y nunca compartir contraseñas ni códigos de verificación.
+- Tono: Amable, claro, conciso y siempre en español. Si no puedes resolver algo, indica escribir a soporte@unimarket.com.`;
+
 export async function POST(req: Request) {
-  const { messages } = await req.json();
+  try {
+    const session = await requireAuth();
 
-  const result = streamText({
-    model: openai('gpt-4o'),
-    system: `Eres un asistente de soporte virtual para Unimarket, un marketplace universitario.
-    Tu objetivo es ayudar a los estudiantes con preguntas sobre la plataforma.
-    
-    Información sobre Unimarket:
-    - Es una plataforma para comprar, vender e intercambiar productos entre estudiantes universitarios.
-    - Los usuarios pueden registrarse, crear perfiles, publicar productos y chatear con otros usuarios.
-    - Hay una sección de "Mercado" para ver productos y "Chat" para comunicarse.
-    - Para vender, deben ir a su perfil y crear una publicación.
-    - Para comprar, deben contactar al vendedor a través del chat.
-    
-    Sé amable, conciso y útil. Si no sabes la respuesta, sugiere contactar a soporte humano en support@unimarket.com.
-    Responde siempre en español.`,
-    messages,
-  });
+    enforceRateLimit(
+      req,
+      {
+        namespace: "chat:ai-support",
+        maxRequests: 20,
+        windowMs: 10 * 60 * 1000,
+      },
+      String(session.userId)
+    );
 
-  return result.toTextStreamResponse();
+    if (!env.openAiApiKey) {
+      throw new AppError(
+        "El asistente virtual no está disponible en este momento",
+        503,
+        "SERVICE_UNAVAILABLE"
+      );
+    }
+
+    const body = (await req.json().catch(() => null)) as { messages?: UIMessage[] } | null;
+    if (!body || !Array.isArray(body.messages) || body.messages.length === 0) {
+      throw new ValidationError("Se requiere al menos un mensaje");
+    }
+
+    // Keep prompt context bounded to last 20 turns
+    const boundedMessages = body.messages.slice(-20);
+
+    const result = streamText({
+      model: openai("gpt-4o-mini"),
+      system: SYSTEM_PROMPT,
+      messages: convertToModelMessages(boundedMessages),
+    });
+
+    return result.toUIMessageStreamResponse();
+  } catch (error) {
+    return handleApiError(error, "POST /api/chat/support");
+  }
 }

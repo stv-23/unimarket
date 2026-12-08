@@ -1,116 +1,179 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useEffect, useState } from "react";
+import Link from "next/link";
 import ProductCard from "@/components/ProductCard";
-
-interface Product {
-  id: number;
-  title: string;
-  price: number;
-  imageUrl: string;
-  category: { name: string };
-  seller: { name: string };
-}
-
-interface Category {
-  id: number;
-  name: string;
-}
+import type { Category, Product } from "@/lib/types";
+import { IconPlusCircle, IconSearch, IconShoppingBag, IconX } from "@/components/ui/Icons";
 
 export default function MarketPage() {
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [search, setSearch] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("");
-  const [loading, setLoading] = useState(true);
-  
-  // Pagination & Sorting State
+  const [statusFilter, setStatusFilter] = useState<"available" | "all">("available");
+  const [sort, setSort] = useState<"newest" | "price_asc" | "price_desc">("newest");
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
-  const [sort, setSort] = useState("newest");
+  const [totalItems, setTotalItems] = useState(0);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const fetchData = async () => {
+    fetch("/api/categories")
+      .then((res) => (res.ok ? res.json() : []))
+      .then((data) => setCategories(Array.isArray(data) ? data : []))
+      .catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    const fetchProducts = async () => {
       setLoading(true);
       try {
-        const queryParams = new URLSearchParams({
-          search,
-          categoryId: selectedCategory,
-          page: page.toString(),
+        const params = new URLSearchParams({
+          page: String(page),
           limit: "12",
           sort,
+          status: statusFilter,
         });
+        if (search.trim()) params.set("search", search.trim());
+        if (selectedCategory) params.set("categoryId", selectedCategory);
 
-        const [productsRes, categoriesRes] = await Promise.all([
-          fetch(`/api/products?${queryParams}`),
-          fetch("/api/categories"),
-        ]);
-        
-        if (productsRes.ok) {
-          const data = await productsRes.json();
-          setProducts(data.products);
-          setTotalPages(data.metadata.totalPages);
+        const res = await fetch(`/api/products?${params.toString()}`, {
+          signal: controller.signal,
+        });
+        if (res.ok) {
+          const data = await res.json();
+          setProducts(data.products ?? []);
+          setTotalPages(data.metadata?.totalPages ?? 1);
+          setTotalItems(data.metadata?.total ?? 0);
         }
-        
-        if (categoriesRes.ok) setCategories(await categoriesRes.json());
-      } catch (error) {
-        console.error("Error fetching data", error);
+      } catch (err) {
+        if ((err as Error).name !== "AbortError") {
+          console.error("Error fetching products:", err);
+        }
       } finally {
         setLoading(false);
       }
     };
 
-    const debounce = setTimeout(fetchData, 300);
-    return () => clearTimeout(debounce);
-  }, [search, selectedCategory, page, sort]);
+    const timer = setTimeout(fetchProducts, 250);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [search, selectedCategory, statusFilter, sort, page]);
 
-  // Reset page when filters change
-  useEffect(() => {
+  const handleFilterChange = (updater: () => void) => {
+    updater();
     setPage(1);
-  }, [search, selectedCategory, sort]);
+  };
 
   return (
-    <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 min-h-screen bg-background">
-      <div className="flex flex-col md:flex-row justify-between items-center mb-8 gap-4">
-        <h1 className="text-3xl font-bold text-primary">Mercado</h1>
-        
-        <div className="flex flex-col sm:flex-row gap-4 w-full md:w-auto">
-          <input
-            type="text"
-            placeholder="Buscar productos..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="bg-card border border-border rounded-md px-4 py-2 text-foreground placeholder-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary w-full sm:w-64 transition-all"
-          />
-          
-          <select
-            value={selectedCategory}
-            onChange={(e) => setSelectedCategory(e.target.value)}
-            className="bg-card border border-border rounded-md px-4 py-2 text-foreground focus:outline-none focus:ring-2 focus:ring-primary transition-all"
-          >
-            <option value="">Todas las categorías</option>
-            {categories.map((cat) => (
-              <option key={cat.id} value={cat.id}>
-                {cat.name}
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={sort}
-            onChange={(e) => setSort(e.target.value)}
-            className="bg-card border border-border rounded-md px-4 py-2 text-foreground focus:outline-none focus:ring-2 focus:ring-primary transition-all"
-          >
-            <option value="newest">Más Recientes</option>
-            <option value="price_asc">Precio: Menor a Mayor</option>
-            <option value="price_desc">Precio: Mayor a Menor</option>
-          </select>
+    <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 min-h-[calc(100vh-64px)]">
+      {/* Header */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
+        <div>
+          <h1 className="text-3xl font-extrabold text-foreground tracking-tight">
+            Mercado Universitario
+          </h1>
+          <p className="text-sm text-muted-foreground mt-1">
+            {loading
+              ? "Cargando publicaciones..."
+              : `${totalItems} producto${totalItems === 1 ? "" : "s"} encontrado${totalItems === 1 ? "" : "s"}`}
+          </p>
         </div>
+
+        <Link
+          href="/market/create"
+          className="inline-flex items-center justify-center gap-2 bg-primary text-primary-foreground px-4 py-2.5 rounded-xl text-sm font-semibold hover:bg-blue-600 transition-colors shadow-lg shadow-blue-950/40 self-start md:self-auto"
+        >
+          <IconPlusCircle className="w-4 h-4" />
+          Publicar producto
+        </Link>
       </div>
 
+      {/* Filters bar */}
+      <div className="bg-card border border-border rounded-2xl p-4 mb-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="relative">
+          <IconSearch className="w-4 h-4 text-muted-foreground absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="text"
+            placeholder="Buscar libros, laptops, tutorías..."
+            value={search}
+            onChange={(e) => handleFilterChange(() => setSearch(e.target.value))}
+            className="w-full bg-input border border-border rounded-xl pl-10 pr-9 py-2.5 text-sm text-foreground placeholder-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary"
+          />
+          {search && (
+            <button
+              type="button"
+              onClick={() => handleFilterChange(() => setSearch(""))}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground p-1"
+              aria-label="Limpiar búsqueda"
+            >
+              <IconX className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+
+        <select
+          value={selectedCategory}
+          onChange={(e) => handleFilterChange(() => setSelectedCategory(e.target.value))}
+          aria-label="Filtrar por categoría"
+          className="bg-input border border-border rounded-xl px-3.5 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
+        >
+          <option value="">Todas las categorías</option>
+          {categories.map((cat) => (
+            <option key={cat.id} value={cat.id}>
+              {cat.name}
+            </option>
+          ))}
+        </select>
+
+        <select
+          value={statusFilter}
+          onChange={(e) =>
+            handleFilterChange(() => setStatusFilter(e.target.value as "available" | "all"))
+          }
+          aria-label="Filtrar por disponibilidad"
+          className="bg-input border border-border rounded-xl px-3.5 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
+        >
+          <option value="available">Solo disponibles</option>
+          <option value="all">Todos (incl. vendidos)</option>
+        </select>
+
+        <select
+          value={sort}
+          onChange={(e) =>
+            handleFilterChange(() =>
+              setSort(e.target.value as "newest" | "price_asc" | "price_desc")
+            )
+          }
+          aria-label="Ordenar productos"
+          className="bg-input border border-border rounded-xl px-3.5 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
+        >
+          <option value="newest">Más recientes</option>
+          <option value="price_asc">Precio: menor a mayor</option>
+          <option value="price_desc">Precio: mayor a menor</option>
+        </select>
+      </div>
+
+      {/* Grid / Skeleton / Empty */}
       {loading ? (
-        <div className="flex justify-center items-center h-64">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+          {Array.from({ length: 8 }).map((_, idx) => (
+            <div
+              key={idx}
+              className="bg-card border border-border rounded-2xl overflow-hidden h-80 animate-pulse"
+            >
+              <div className="h-52 bg-muted" />
+              <div className="p-4 space-y-3">
+                <div className="h-4 bg-muted rounded w-3/4" />
+                <div className="h-6 bg-muted rounded w-1/3" />
+              </div>
+            </div>
+          ))}
         </div>
       ) : products.length > 0 ? (
         <>
@@ -120,30 +183,62 @@ export default function MarketPage() {
             ))}
           </div>
 
-          {/* Pagination Controls */}
-          <div className="flex justify-center items-center mt-12 gap-4">
-            <button
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-              disabled={page === 1}
-              className="px-4 py-2 bg-card border border-border rounded-md text-foreground disabled:opacity-50 hover:bg-muted transition-colors"
-            >
-              Anterior
-            </button>
-            <span className="text-foreground font-medium">
-              Página {page} de {totalPages}
-            </span>
-            <button
-              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-              disabled={page === totalPages}
-              className="px-4 py-2 bg-card border border-border rounded-md text-foreground disabled:opacity-50 hover:bg-muted transition-colors"
-            >
-              Siguiente
-            </button>
-          </div>
+          {totalPages > 1 && (
+            <div className="flex justify-center items-center mt-12 gap-3">
+              <button
+                type="button"
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                disabled={page <= 1}
+                className="px-4 py-2 bg-card border border-border rounded-xl text-sm font-medium text-foreground disabled:opacity-40 hover:bg-muted transition-colors"
+              >
+                Anterior
+              </button>
+              <span className="text-sm text-muted-foreground px-3">
+                Página <strong className="text-foreground">{page}</strong> de{" "}
+                <strong className="text-foreground">{totalPages}</strong>
+              </span>
+              <button
+                type="button"
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                disabled={page >= totalPages}
+                className="px-4 py-2 bg-card border border-border rounded-xl text-sm font-medium text-foreground disabled:opacity-40 hover:bg-muted transition-colors"
+              >
+                Siguiente
+              </button>
+            </div>
+          )}
         </>
       ) : (
-        <div className="text-center py-12">
-          <p className="text-muted-foreground text-lg">No se encontraron productos.</p>
+        <div className="bg-card border border-border rounded-2xl p-12 text-center max-w-lg mx-auto my-8">
+          <div className="w-14 h-14 rounded-2xl bg-primary/10 border border-primary/20 flex items-center justify-center text-primary mx-auto mb-4">
+            <IconShoppingBag className="w-7 h-7" />
+          </div>
+          <h2 className="text-lg font-bold text-foreground">No se encontraron productos</h2>
+          <p className="mt-2 text-sm text-muted-foreground">
+            Prueba cambiando los filtros de búsqueda o sé el primero en publicar en esta categoría.
+          </p>
+          <div className="mt-6 flex justify-center gap-3">
+            {(search || selectedCategory) && (
+              <button
+                type="button"
+                onClick={() =>
+                  handleFilterChange(() => {
+                    setSearch("");
+                    setSelectedCategory("");
+                  })
+                }
+                className="px-4 py-2 bg-secondary text-secondary-foreground rounded-xl text-sm font-medium hover:bg-slate-700 transition-colors"
+              >
+                Limpiar filtros
+              </button>
+            )}
+            <Link
+              href="/market/create"
+              className="px-4 py-2 bg-primary text-primary-foreground rounded-xl text-sm font-semibold hover:bg-blue-600 transition-colors"
+            >
+              Publicar ahora
+            </Link>
+          </div>
         </div>
       )}
     </main>

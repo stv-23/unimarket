@@ -1,24 +1,18 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
-import "./globals.css";
-import Navbar from "@/components/Navbar";
 import { Toaster } from "sonner";
+import Navbar from "@/components/Navbar";
 import ServiceWorkerRegister from "@/components/ServiceWorkerRegister";
-
-const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
-});
-
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
-});
+import { AuthProvider } from "@/components/providers/AuthProvider";
+import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Unimarket",
-  description: "Tu mercado universitario de confianza",
-  manifest: "/manifest.json",
+  title: {
+    default: "UniMarket — Mercado Universitario",
+    template: "%s | UniMarket",
+  },
+  description:
+    "Plataforma segura para comprar, vender e intercambiar productos dentro de tu comunidad universitaria.",
+  manifest: "/manifest.webmanifest",
 };
 
 export const viewport = {
@@ -31,14 +25,14 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="es">
-      <body
-        className={`${geistSans.variable} ${geistMono.variable} antialiased bg-gray-50`}
-      >
-        <Navbar />
-        {children}
-        <Toaster richColors position="top-right" />
-        <ServiceWorkerRegister />
+    <html lang="es" className="dark">
+      <body className="antialiased bg-background text-foreground">
+        <AuthProvider>
+          <Navbar />
+          {children}
+          <Toaster richColors position="top-right" theme="dark" />
+          <ServiceWorkerRegister />
+        </AuthProvider>
       </body>
     </html>
   );

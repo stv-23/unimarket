@@ -1,34 +1,13 @@
-import { NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
-import jwt from "jsonwebtoken";
-import { cookies } from "next/headers";
-import { JWTPayload } from "@/lib/types";
+import { requireAuth } from "@/lib/auth/session";
+import { handleApiError, ok } from "@/lib/http/response";
+import { getUnreadMessageCount } from "@/lib/services/chat.service";
 
 export async function GET() {
   try {
-    const cookieStore = await cookies();
-    const token = cookieStore.get("unimarket_token")?.value;
-    if (!token) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-
-    const decoded = jwt.verify(token, process.env.JWT_SECRET!) as JWTPayload;
-    const userId = Number(decoded.sub);
-
-    // Count unread messages where the user is NOT the sender
-    const unreadCount = await prisma.message.count({
-      where: {
-        read: false,
-        senderId: { not: userId },
-        conversation: {
-          users: {
-            some: { id: userId }
-          }
-        }
-      }
-    });
-
-    return NextResponse.json({ unreadCount });
+    const session = await requireAuth();
+    const unreadCount = await getUnreadMessageCount(session.userId);
+    return ok({ unreadCount });
   } catch (error) {
-    console.error("Error fetching unread count:", error);
-    return NextResponse.json({ error: "Error fetching unread count" }, { status: 500 });
+    return handleApiError(error, "GET /api/chat/unread");
   }
 }

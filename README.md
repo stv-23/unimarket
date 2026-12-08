@@ -1,72 +1,104 @@
-# 🛒 Unimarket
+# UniMarket
 
-**Unimarket** es una plataforma de mercado universitario moderna y segura, diseñada para facilitar la compra y venta de productos entre estudiantes.
-
-![Unimarket App Icon](/public/icons/icon-192x192.png)
-
-## 🚀 Características Principales
-
-- **📱 PWA (Progressive Web App)**: Instalable en dispositivos móviles como una app nativa.
-- **🛍️ Mercado Completo**: Publicación de productos con imágenes, categorías y precios.
-- **💬 Chat en Tiempo Real**: Comunicación directa entre compradores y vendedores.
-- **🔍 Búsqueda y Filtros**: Encuentra lo que necesitas rápidamente con filtros por categoría, precio y ordenamiento.
-- **👤 Perfiles de Usuario**: Gestión de productos publicados y vendidos.
-- **🔐 Autenticación Segura**: Sistema de login y registro protegido.
-- **🌙 Modo Oscuro**: Interfaz elegante y amigable con la vista.
-
-## 🛠️ Tecnologías Utilizadas
-
-- **Frontend**: [Next.js 15](https://nextjs.org/) (App Router), React, TypeScript.
-- **Estilos**: [Tailwind CSS](https://tailwindcss.com/).
-- **Base de Datos**: [PostgreSQL](https://www.postgresql.org/) (alojada en [Neon](https://neon.tech/)).
-- **ORM**: [Prisma](https://www.prisma.io/).
-- **Imágenes**: [Cloudinary](https://cloudinary.com/).
-- **Autenticación**: JWT (JSON Web Tokens).
-
-## 📦 Instalación y Configuración
-
-1.  **Clonar el repositorio**:
-
-    ```bash
-    git clone https://github.com/tu-usuario/unimarket.git
-    cd unimarket
-    ```
-
-2.  **Instalar dependencias**:
-
-    ```bash
-    npm install
-    ```
-
-3.  **Configurar variables de entorno**:
-    Crea un archivo `.env` en la raíz del proyecto y añade tus credenciales (ver `.env.example`).
-
-4.  **Inicializar la base de datos**:
-
-    ```bash
-    npx prisma generate
-    npx prisma migrate deploy
-    ```
-
-5.  **Correr el servidor de desarrollo**:
-    ```bash
-    npm run dev
-    ```
-
-## 🌐 Despliegue
-
-Este proyecto está optimizado para ser desplegado en **Vercel**.
-
-1.  Sube tu código a GitHub.
-2.  Importa el proyecto en Vercel.
-3.  Configura las variables de entorno en el panel de Vercel.
-4.  ¡Listo!
+**UniMarket** es una plataforma de marketplace universitario construida con **Next.js 16**, **React 19**, **TypeScript**, **Tailwind CSS v4** y **Prisma (PostgreSQL)**, diseñada con enfoque en **alta cohesión, bajo acoplamiento, seguridad defensiva y experiencia de usuario moderna**.
 
 ---
 
-## 📄 Licencia
+## Características principales
 
-Este proyecto está bajo la licencia **Proprietaria**.
-Todos los derechos reservados. No se permite la distribución ni modificación de este código sin autorización previa.
+- **Mercado Universitario (`/market`)**: Catálogo con búsqueda en tiempo real, filtros por categoría y disponibilidad, ordenamiento por fecha o precio, paginación y vista de detalle segura.
+- **Publicación y Gestión (`/market/create`, `/profile`)**: Subida validada de imágenes a Cloudinary, marcado de productos como vendidos y eliminación segura con verificación de propietario.
+- **Mensajería Directa (`/chat`)**: Conversaciones 1 a 1 entre compradores y vendedores con actualización periódica, conteo de no leídos y alertas Web Push.
+- **Asistente de Soporte IA (`/ai-support`)**: Chat en streaming impulsado por `@ai-sdk/react` y OpenAI (`gpt-4o-mini`) protegido por autenticación y límite de peticiones.
+- **PWA Instalable**: Soporte de Service Worker (`public/sw.js`), manifiesto (`app/manifest.ts`) y notificaciones push.
+- **Seguridad Integral**: Cookies `HttpOnly`, verificación JWT en Edge Proxy (`proxy.ts`), validación con Zod, protección contra XSS e IDOR, rate limiting y cabeceras HTTP de seguridad.
 
-Desarrollado con ❤️ para la comunidad universitaria.
+---
+
+## Arquitectura del proyecto
+
+El proyecto sigue una arquitectura por capas para mantener **alta cohesión** dentro de cada módulo y **bajo acoplamiento** entre capas:
+
+```text
+unimarket/
+├── proxy.ts                      # Guardián de rutas Next.js 16 (verificación JWT)
+├── app/                          # App Router: páginas UI y controladores HTTP delgados
+│   ├── api/                      # Route Handlers (rate limit -> auth -> Zod -> service -> JSON)
+│   ├── auth/                     # Login, registro y recuperación de contraseña
+│   ├── home/                     # Panel principal autenticado
+│   ├── market/                   # Catálogo, creación y detalle de productos
+│   ├── chat/                     # Mensajería entre usuarios
+│   ├── ai-support/               # Asistente virtual IA
+│   └── profile/                  # Perfil público/privado, edición y eliminación de cuenta
+├── components/                   # Componentes UI reutilizables y proveedores de estado
+│   ├── providers/                # AuthProvider (estado global de sesión y no leídos)
+│   └── ui/                       # Átomos UI (Avatar, Badge, ConfirmModal, Icons)
+├── lib/                          # Núcleo de negocio e infraestructura desacoplada
+│   ├── config/                   # Acceso tipado y validado a variables de entorno
+│   ├── auth/                     # Hashing bcrypt, JWT (Node + WebCrypto Edge), sesión y OTP
+│   ├── http/                     # Errores tipados, respuestas estándar, parser y rate limiter
+│   ├── validation/               # Esquemas Zod por dominio
+│   ├── services/                 # Lógica de negocio (auth, product, chat, user, media, email, push)
+│   └── utils/                    # Formateadores compartidos
+├── prisma/                       # Esquema Prisma, migraciones y seed inicial
+└── docs/                         # Documentación técnica detallada
+    ├── ARCHITECTURE.md           # Diseño modular, dependencias y flujos
+    ├── SECURITY.md               # Modelo de amenazas y controles implementados
+    └── API.md                    # Contrato completo de endpoints REST
+```
+
+---
+
+## Stack tecnológico
+
+- **Framework**: Next.js 16 (App Router) + React 19 + TypeScript 5
+- **Estilos**: Tailwind CSS v4 + Geist Fonts + Sonner Toasts
+- **Base de datos**: PostgreSQL + Prisma ORM 6
+- **Validación**: Zod v4
+- **Seguridad**: `bcryptjs` (12 rondas), `jsonwebtoken` + Web Crypto HS256, cabeceras CSP/HSTS
+- **Integraciones**: Cloudinary (imágenes), Resend (correos), Web Push (`web-push`), Vercel AI SDK + OpenAI
+
+---
+
+## Instalación y puesta en marcha
+
+1. **Clonar e instalar dependencias**:
+   ```bash
+   npm install
+   ```
+
+2. **Configurar variables de entorno**:
+   Copia `env.example` a `.env` y completa las credenciales reales:
+   ```bash
+   cp env.example .env
+   ```
+
+3. **Generar cliente Prisma y aplicar migraciones**:
+   ```bash
+   npx prisma generate
+   npx prisma migrate deploy
+   ```
+   *(Opcional) Poblar categorías iniciales:*
+   ```bash
+   npx tsx prisma/seed.ts
+   ```
+
+4. **Ejecutar en desarrollo**:
+   ```bash
+   npm run dev
+   ```
+
+5. **Verificar calidad y compilación de producción**:
+   ```bash
+   npx tsc --noEmit
+   npm run lint
+   npm run build
+   ```
+
+---
+
+## Documentación adicional
+
+- [Arquitectura del sistema](docs/ARCHITECTURE.md)
+- [Seguridad y modelo de amenazas](docs/SECURITY.md)
+- [Referencia de API](docs/API.md)

@@ -3,175 +3,219 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { toast } from "sonner";
+import { useAuth } from "@/components/providers/AuthProvider";
 import TermsAndConditions from "@/components/TermsAndConditions";
 import CookiePolicy from "@/components/CookiePolicy";
+import { IconEye, IconEyeOff, IconShoppingBag } from "@/components/ui/Icons";
 
 export default function RegisterPage() {
   const router = useRouter();
+  const { refreshUser } = useAuth();
 
   const [form, setForm] = useState({
     name: "",
     email: "",
+    university: "",
     password: "",
   });
-
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [cookiePolicyAccepted, setCookiePolicyAccepted] = useState(false);
 
-  // Manejo genérico de inputs (más limpio)
-  const handleChange = (
-    e: React.ChangeEvent<HTMLInputElement>
-  ) => {
-    setForm({ ...form, [e.target.name]: e.target.value });
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    setForm((prev) => ({ ...prev, [e.target.name]: e.target.value }));
   };
 
-  const handleRegister = async (
-    e: React.FormEvent<HTMLFormElement>
-  ) => {
+  const handleRegister = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setError("");
 
-    // Validate terms acceptance
-    if (!termsAccepted) {
-      setError("Debes aceptar los Términos y Condiciones para continuar");
-      return;
-    }
-
-    if (!cookiePolicyAccepted) {
-      setError("Debes aceptar la Política de Cookies para continuar");
+    if (!termsAccepted || !cookiePolicyAccepted) {
+      setError("Debes aceptar los Términos y Condiciones y la Política de Cookies.");
       return;
     }
 
     setLoading(true);
-
     try {
       const res = await fetch("/api/auth/save-user", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          ...form,
+          name: form.name.trim(),
+          email: form.email.trim(),
+          university: form.university.trim() || undefined,
+          password: form.password,
           termsAccepted: true,
           cookiePolicyAccepted: true,
         }),
       });
 
       const data = await res.json();
-
       if (!res.ok) {
         setError(data.error || "Error al registrar usuario");
         return;
       }
 
-      alert("Usuario creado correctamente");
-      router.push("/auth/login");
+      await refreshUser();
+      toast.success("¡Cuenta creada con éxito! Bienvenido a UniMarket.");
+      router.push("/market");
+      router.refresh();
     } catch {
-      setError("Error con el servidor");
+      setError("Error de conexión con el servidor");
     } finally {
       setLoading(false);
     }
   };
 
   return (
-
-    <main className="flex flex-col items-center justify-center min-h-screen bg-background p-6">
-      <h1 className="text-4xl font-bold text-primary mb-8 tracking-tight">
-        Crear cuenta
-      </h1>
-
-      <form
-        className="bg-card p-8 rounded-xl shadow-2xl border border-border w-full max-w-sm space-y-5"
-        onSubmit={handleRegister}
-      >
-        <div>
-          <span className="text-muted-foreground text-sm font-medium mb-1 block">Nombre</span>
-          <input
-            type="text"
-            name="name"
-            className="w-full p-3 bg-input border border-border rounded-lg text-foreground placeholder-muted-foreground focus:ring-2 focus:ring-primary focus:border-transparent outline-none transition-all"
-            value={form.name}
-            onChange={handleChange}
-            required
-          />
+    <main className="flex flex-col items-center justify-center min-h-[calc(100vh-64px)] px-4 py-10">
+      <div className="w-full max-w-md bg-card p-8 rounded-2xl shadow-2xl border border-border">
+        <div className="text-center mb-6">
+          <div className="w-12 h-12 rounded-xl bg-primary/15 border border-primary/25 text-primary flex items-center justify-center mx-auto mb-3">
+            <IconShoppingBag className="w-6 h-6" />
+          </div>
+          <h1 className="text-2xl font-extrabold text-foreground">Crear cuenta</h1>
+          <p className="text-sm text-muted-foreground mt-1">
+            Únete al marketplace de tu comunidad universitaria
+          </p>
         </div>
 
-        <div>
-          <span className="text-muted-foreground text-sm font-medium mb-1 block">Correo</span>
-          <input
-            type="email"
-            name="email"
-            className="w-full p-3 bg-input border border-border rounded-lg text-foreground placeholder-muted-foreground focus:ring-2 focus:ring-primary focus:border-transparent outline-none transition-all"
-            value={form.email}
-            onChange={handleChange}
-            required
-          />
-        </div>
-
-        <div>
-          <span className="text-muted-foreground text-sm font-medium mb-1 block">Contraseña</span>
-          <input
-            type="password"
-            name="password"
-            className="w-full p-3 bg-input border border-border rounded-lg text-foreground placeholder-muted-foreground focus:ring-2 focus:ring-primary focus:border-transparent outline-none transition-all"
-            value={form.password}
-            onChange={handleChange}
-            required
-          />
-        </div>
-
-        {/* Terms and Conditions Acceptance */}
-        <div className="space-y-3 pt-2">
-          <div className="flex items-start gap-3">
-            <input
-              type="checkbox"
-              id="terms"
-              checked={termsAccepted}
-              onChange={(e) => setTermsAccepted(e.target.checked)}
-              className="mt-1 w-4 h-4 rounded border-border bg-input text-primary focus:ring-2 focus:ring-primary cursor-pointer"
-            />
-            <label htmlFor="terms" className="text-sm text-muted-foreground leading-relaxed cursor-pointer">
-              Acepto los <TermsAndConditions /> y reconozco que soy responsable de todas las actividades realizadas bajo mi cuenta.
+        <form className="space-y-4" onSubmit={handleRegister}>
+          <div>
+            <label htmlFor="name" className="block text-xs font-medium text-muted-foreground mb-1">
+              Nombre completo
             </label>
+            <input
+              id="name"
+              type="text"
+              name="name"
+              required
+              minLength={2}
+              maxLength={80}
+              placeholder="Ej: Ana García"
+              value={form.name}
+              onChange={handleChange}
+              className="w-full p-3 bg-input border border-border rounded-xl text-sm text-foreground placeholder-muted-foreground focus:ring-2 focus:ring-primary outline-none"
+            />
           </div>
 
-          <div className="flex items-start gap-3">
-            <input
-              type="checkbox"
-              id="cookies"
-              checked={cookiePolicyAccepted}
-              onChange={(e) => setCookiePolicyAccepted(e.target.checked)}
-              className="mt-1 w-4 h-4 rounded border-border bg-input text-primary focus:ring-2 focus:ring-primary cursor-pointer"
-            />
-            <label htmlFor="cookies" className="text-sm text-muted-foreground leading-relaxed cursor-pointer">
-              Acepto la <CookiePolicy /> y el uso de cookies según se describe en la política.
+          <div>
+            <label htmlFor="email" className="block text-xs font-medium text-muted-foreground mb-1">
+              Correo electrónico
             </label>
+            <input
+              id="email"
+              type="email"
+              name="email"
+              required
+              autoComplete="email"
+              placeholder="tu@universidad.edu"
+              value={form.email}
+              onChange={handleChange}
+              className="w-full p-3 bg-input border border-border rounded-xl text-sm text-foreground placeholder-muted-foreground focus:ring-2 focus:ring-primary outline-none"
+            />
           </div>
-        </div>
 
-        {error && (
-          <p className="text-destructive text-center text-sm font-medium">{error}</p>
-        )}
+          <div>
+            <label htmlFor="university" className="block text-xs font-medium text-muted-foreground mb-1">
+              Universidad / Instituto (opcional)
+            </label>
+            <input
+              id="university"
+              type="text"
+              name="university"
+              maxLength={120}
+              placeholder="Ej: Universidad Nacional"
+              value={form.university}
+              onChange={handleChange}
+              className="w-full p-3 bg-input border border-border rounded-xl text-sm text-foreground placeholder-muted-foreground focus:ring-2 focus:ring-primary outline-none"
+            />
+          </div>
 
-        <button
-          type="submit"
-          disabled={loading || !termsAccepted || !cookiePolicyAccepted}
-          className="w-full bg-primary text-primary-foreground p-3 rounded-lg hover:bg-blue-600 transition-all shadow-lg shadow-blue-900/20 disabled:opacity-50 disabled:cursor-not-allowed font-bold mt-2"
-        >
-          {loading ? "Creando..." : "Crear cuenta"}
-        </button>
-        
-        <div className="mt-4 text-center">
-          <span className="text-sm text-muted-foreground">¿Ya tienes cuenta? </span>
-          <Link href="/auth/login" className="text-sm text-primary hover:underline font-medium">
+          <div>
+            <label htmlFor="password" className="block text-xs font-medium text-muted-foreground mb-1">
+              Contraseña
+            </label>
+            <div className="relative">
+              <input
+                id="password"
+                type={showPassword ? "text" : "password"}
+                name="password"
+                required
+                minLength={8}
+                autoComplete="new-password"
+                placeholder="Mínimo 8 caracteres, letras y números"
+                value={form.password}
+                onChange={handleChange}
+                className="w-full p-3 pr-10 bg-input border border-border rounded-xl text-sm text-foreground placeholder-muted-foreground focus:ring-2 focus:ring-primary outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                aria-label={showPassword ? "Ocultar contraseña" : "Ver contraseña"}
+              >
+                {showPassword ? <IconEyeOff className="w-4 h-4" /> : <IconEye className="w-4 h-4" />}
+              </button>
+            </div>
+            <p className="mt-1 text-[11px] text-muted-foreground">
+              Usa al menos 8 caracteres combinando letras y números.
+            </p>
+          </div>
+
+          <div className="space-y-3 pt-2">
+            <div className="flex items-start gap-2.5">
+              <input
+                type="checkbox"
+                id="terms"
+                checked={termsAccepted}
+                onChange={(e) => setTermsAccepted(e.target.checked)}
+                className="mt-1 w-4 h-4 rounded border-border bg-input text-primary focus:ring-2 focus:ring-primary cursor-pointer"
+              />
+              <label htmlFor="terms" className="text-xs text-muted-foreground leading-relaxed cursor-pointer">
+                Acepto los <TermsAndConditions /> y soy responsable de las actividades bajo mi cuenta.
+              </label>
+            </div>
+
+            <div className="flex items-start gap-2.5">
+              <input
+                type="checkbox"
+                id="cookies"
+                checked={cookiePolicyAccepted}
+                onChange={(e) => setCookiePolicyAccepted(e.target.checked)}
+                className="mt-1 w-4 h-4 rounded border-border bg-input text-primary focus:ring-2 focus:ring-primary cursor-pointer"
+              />
+              <label htmlFor="cookies" className="text-xs text-muted-foreground leading-relaxed cursor-pointer">
+                Acepto la <CookiePolicy /> para el funcionamiento seguro de la sesión.
+              </label>
+            </div>
+          </div>
+
+          {error && (
+            <div className="p-3 rounded-xl bg-destructive/10 border border-destructive/30 text-destructive text-xs font-medium text-center">
+              {error}
+            </div>
+          )}
+
+          <button
+            type="submit"
+            disabled={loading || !termsAccepted || !cookiePolicyAccepted}
+            className="w-full bg-primary text-primary-foreground p-3 rounded-xl hover:bg-blue-600 transition-colors shadow-lg shadow-blue-950/40 disabled:opacity-50 disabled:cursor-not-allowed font-bold text-sm"
+          >
+            {loading ? "Creando cuenta..." : "Crear cuenta"}
+          </button>
+        </form>
+
+        <div className="mt-5 pt-4 border-t border-border text-center text-sm">
+          <span className="text-muted-foreground">¿Ya tienes cuenta? </span>
+          <Link href="/auth/login" className="text-primary hover:underline font-semibold">
             Inicia Sesión
           </Link>
         </div>
-      </form>
+      </div>
     </main>
   );
 }
-
-
-
-

@@ -1,51 +1,48 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import Image from "next/image";
-import { User, Product } from "@/lib/types";
+import { useRouter } from "next/navigation";
+import { toast } from "sonner";
+import { useAuth } from "@/components/providers/AuthProvider";
+import ProductCard from "@/components/ProductCard";
+import Avatar from "@/components/ui/Avatar";
+import { formatShortDate } from "@/lib/utils/format";
+import { IconEdit, IconMessage, IconPlusCircle } from "@/components/ui/Icons";
+import type { Product } from "@/lib/types";
 
 export default function ProfilePage() {
-  const [user, setUser] = useState<User | null>(null);
+  const { user, loading: authLoading, setUser } = useAuth();
+  const router = useRouter();
+
   const [activeProducts, setActiveProducts] = useState<Product[]>([]);
   const [soldProducts, setSoldProducts] = useState<Product[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loadingProducts, setLoadingProducts] = useState(true);
+
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [deletePassword, setDeletePassword] = useState("");
   const [deleteError, setDeleteError] = useState("");
   const [isDeleting, setIsDeleting] = useState(false);
-  const router = useRouter();
 
   useEffect(() => {
-    const fetchData = async () => {
-      try {
-        const res = await fetch("/api/auth/me");
-        if (res.ok) {
-          const data = await res.json();
-          setUser(data.user);
-          
-          // Fetch only my products
-          const prodRes = await fetch(`/api/products?sellerId=${data.user.id}&limit=100`);
-          if (prodRes.ok) {
-            const prodData = await prodRes.json();
-            // Handle both array (old API) and object with products array (new API)
-            const myProducts = Array.isArray(prodData) ? prodData : prodData.products;
-            
-            setActiveProducts(myProducts.filter((p: Product) => !p.isSold));
-            setSoldProducts(myProducts.filter((p: Product) => p.isSold));
-          }
-        } else {
-          router.push("/auth/login");
-        }
-      } catch (error) {
-        console.error("Error fetching data", error);
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchData();
-  }, [router]);
+    if (!authLoading && !user) {
+      router.replace("/auth/login?redirect=/profile");
+    }
+  }, [authLoading, user, router]);
+
+  useEffect(() => {
+    if (!user) return;
+
+    fetch(`/api/products?sellerId=${user.id}&limit=48`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        const products = (data?.products ?? []) as Product[];
+        setActiveProducts(products.filter((p) => !p.isSold));
+        setSoldProducts(products.filter((p) => p.isSold));
+      })
+      .catch(() => undefined)
+      .finally(() => setLoadingProducts(false));
+  }, [user]);
 
   const handleDeleteAccount = async () => {
     if (!deletePassword) {
@@ -64,242 +61,209 @@ export default function ProfilePage() {
       });
 
       const data = await res.json();
-
       if (res.ok) {
-        // Redirigir al home después de eliminar la cuenta
+        if (typeof window !== "undefined") localStorage.removeItem("user");
+        setUser(null);
+        toast.success("Cuenta eliminada exitosamente");
         router.push("/");
       } else {
-        setDeleteError(data.error || "Error al eliminar la cuenta");
+        setDeleteError(data.error || "No se pudo eliminar la cuenta");
       }
-    } catch (error) {
-      console.error("Error deleting account:", error);
-      setDeleteError("Error al eliminar la cuenta");
+    } catch {
+      setDeleteError("Error de conexión al eliminar la cuenta");
     } finally {
       setIsDeleting(false);
     }
   };
 
-  if (loading) return <div className="p-8 text-center">Cargando perfil...</div>;
-  if (!user) return null;
+  if (authLoading || !user) {
+    return (
+      <main className="max-w-7xl mx-auto px-4 py-12">
+        <div className="h-64 bg-card border border-border rounded-2xl animate-pulse" />
+      </main>
+    );
+  }
 
   return (
     <>
-    <main className="max-w-7xl mx-auto px-4 py-12 min-h-screen bg-background">
-      {/* User Info */}
-      <div className="bg-card shadow-xl border border-border overflow-hidden sm:rounded-xl mb-12">
-        <div className="px-6 py-6 sm:px-8 flex justify-between items-center bg-card/50">
-          <div className="flex items-center gap-4">
-            {/* Profile Picture */}
-            {user.profilePicture ? (
-              <Image
-                src={user.profilePicture}
-                alt={user.name}
-                width={80}
-                height={80}
-                className="rounded-full object-cover border-4 border-primary/20"
-              />
-            ) : (
-              <div className="w-20 h-20 rounded-full bg-primary/10 flex items-center justify-center border-4 border-primary/20">
-                <span className="text-3xl font-bold text-primary">
-                  {user.name.charAt(0).toUpperCase()}
-                </span>
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 min-h-[calc(100vh-64px)] space-y-10">
+        {/* Profile summary card */}
+        <section className="bg-card shadow-xl border border-border rounded-2xl overflow-hidden">
+          <div className="p-6 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-6 bg-muted/20 border-b border-border">
+            <div className="flex items-center gap-4">
+              <Avatar name={user.name} src={user.profilePicture} size="lg" />
+              <div>
+                <h1 className="text-2xl font-extrabold text-foreground">{user.name}</h1>
+                <p className="text-sm text-muted-foreground">{user.email}</p>
+                {user.university && (
+                  <p className="text-xs font-medium text-primary mt-1">{user.university}</p>
+                )}
               </div>
-            )}
-            <div>
-              <h3 className="text-2xl leading-6 font-bold text-primary">Perfil de Usuario</h3>
-              <p className="mt-2 max-w-2xl text-sm text-muted-foreground">Detalles personales y cuenta.</p>
             </div>
-          </div>
-          <div className="flex gap-3 flex-wrap justify-end">
-            <Link href="/profile/edit" className="bg-secondary text-secondary-foreground px-4 py-2 rounded-lg hover:bg-secondary/80 text-sm font-medium transition-colors">
+
+            <div className="flex flex-wrap gap-2.5">
+              <Link
+                href="/profile/edit"
+                className="inline-flex items-center gap-2 bg-secondary text-secondary-foreground px-4 py-2 rounded-xl hover:bg-slate-700 text-sm font-medium transition-colors"
+              >
+                <IconEdit className="w-4 h-4" />
                 Editar Perfil
-            </Link>
-            <Link href="/market/create" className="bg-primary text-primary-foreground px-4 py-2 rounded-lg hover:bg-blue-600 text-sm font-medium transition-colors shadow-lg shadow-blue-900/20">
+              </Link>
+              <Link
+                href="/market/create"
+                className="inline-flex items-center gap-2 bg-primary text-primary-foreground px-4 py-2 rounded-xl hover:bg-blue-600 text-sm font-semibold transition-colors shadow-lg shadow-blue-950/40"
+              >
+                <IconPlusCircle className="w-4 h-4" />
                 Vender Producto
-            </Link>
-            <Link href="/chat" className="bg-emerald-600 text-white px-4 py-2 rounded-lg hover:bg-emerald-700 text-sm font-medium transition-colors shadow-lg shadow-emerald-900/20">
-                Mis Mensajes
-            </Link>
+              </Link>
+              <Link
+                href="/chat"
+                className="inline-flex items-center gap-2 bg-emerald-600 text-white px-4 py-2 rounded-xl hover:bg-emerald-700 text-sm font-semibold transition-colors"
+              >
+                <IconMessage className="w-4 h-4" />
+                Mensajes
+              </Link>
+            </div>
           </div>
-        </div>
-        <div className="border-t border-border">
-          <dl>
-            <div className="bg-card px-6 py-5 sm:grid sm:grid-cols-3 sm:gap-4 sm:px-8 border-b border-border">
-              <dt className="text-sm font-medium text-muted-foreground">Nombre completo</dt>
-              <dd className="mt-1 text-sm text-foreground sm:mt-0 sm:col-span-2 font-medium">{user.name}</dd>
-            </div>
-            <div className="bg-muted/30 px-6 py-5 sm:grid sm:grid-cols-3 sm:gap-4 sm:px-8 border-b border-border">
-              <dt className="text-sm font-medium text-muted-foreground">Correo electrónico</dt>
-              <dd className="mt-1 text-sm text-foreground sm:mt-0 sm:col-span-2">{user.email}</dd>
-            </div>
-            {user.university && (
-              <div className="bg-card px-6 py-5 sm:grid sm:grid-cols-3 sm:gap-4 sm:px-8 border-b border-border">
-                <dt className="text-sm font-medium text-muted-foreground">Universidad / Instituto</dt>
-                <dd className="mt-1 text-sm text-foreground sm:mt-0 sm:col-span-2">{user.university}</dd>
-              </div>
-            )}
+
+          <dl className="divide-y divide-border">
             {user.birthDate && (
-              <div className="bg-muted/30 px-6 py-5 sm:grid sm:grid-cols-3 sm:gap-4 sm:px-8 border-b border-border">
-                <dt className="text-sm font-medium text-muted-foreground">Fecha de Nacimiento</dt>
+              <div className="px-6 py-4 sm:grid sm:grid-cols-3 sm:gap-4 sm:px-8">
+                <dt className="text-sm font-medium text-muted-foreground">Fecha de nacimiento</dt>
                 <dd className="mt-1 text-sm text-foreground sm:mt-0 sm:col-span-2">
-                  {new Date(user.birthDate).toLocaleDateString()}
+                  {formatShortDate(user.birthDate)}
                 </dd>
               </div>
             )}
-            {user.bio && (
-              <div className="bg-card px-6 py-5 sm:grid sm:grid-cols-3 sm:gap-4 sm:px-8 border-b border-border">
-                <dt className="text-sm font-medium text-muted-foreground">Biografía</dt>
-                <dd className="mt-1 text-sm text-foreground sm:mt-0 sm:col-span-2 whitespace-pre-wrap leading-relaxed">{user.bio}</dd>
-              </div>
-            )}
+            <div className="px-6 py-4 sm:grid sm:grid-cols-3 sm:gap-4 sm:px-8">
+              <dt className="text-sm font-medium text-muted-foreground">Biografía</dt>
+              <dd className="mt-1 text-sm text-foreground sm:mt-0 sm:col-span-2 whitespace-pre-wrap leading-relaxed">
+                {user.bio || "Aún no has agregado una biografía."}
+              </dd>
+            </div>
           </dl>
-        </div>
-        
-        {/* Delete Account Section */}
-        <div className="bg-destructive/5 px-6 py-5 sm:px-8 border-t border-destructive/20">
-          <div className="flex items-center justify-between">
+
+          {/* Danger Zone */}
+          <div className="bg-destructive/5 px-6 py-5 sm:px-8 border-t border-destructive/20 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
-              <h4 className="text-sm font-medium text-destructive">Zona de Peligro</h4>
-              <p className="mt-1 text-xs text-muted-foreground">Eliminar tu cuenta es permanente y no se puede deshacer.</p>
+              <h2 className="text-sm font-semibold text-destructive">Zona de Peligro</h2>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Eliminar tu cuenta borra permanentemente tus publicaciones y conversaciones.
+              </p>
             </div>
             <button
+              type="button"
               onClick={() => setShowDeleteModal(true)}
-              className="bg-destructive text-destructive-foreground px-4 py-2 rounded-lg hover:bg-destructive/90 text-sm font-medium transition-colors shadow-md"
+              className="bg-destructive text-destructive-foreground px-4 py-2 rounded-xl hover:bg-red-600 text-sm font-semibold transition-colors self-start sm:self-auto"
             >
               Eliminar Cuenta
             </button>
           </div>
-        </div>
-      </div>
-      
-      {/* Active Products */}
-      <div className="mb-12">
-        <h2 className="text-2xl font-bold mb-6 text-primary flex items-center gap-2">
-          <span className="w-2 h-8 bg-primary rounded-full"></span>
-          Mis Publicaciones Activas ({activeProducts.length})
-        </h2>
-        {activeProducts.length === 0 ? (
-          <p className="text-muted-foreground bg-card p-6 rounded-xl border border-border text-center">No tienes productos activos en venta.</p>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
-            {activeProducts.map((product) => (
-              <Link key={product.id} href={`/market/${product.id}`} className="group">
-                <div className="bg-card rounded-xl shadow-lg overflow-hidden hover:shadow-2xl transition-all duration-300 border border-border hover:-translate-y-1">
-                  <div className="aspect-w-1 aspect-h-1 w-full overflow-hidden bg-muted xl:aspect-w-7 xl:aspect-h-8 relative h-48">
-                    <Image
-                      src={product.imageUrl}
-                      alt={product.title}
-                      fill
-                      className="object-cover object-center group-hover:opacity-90 transition-opacity"
-                    />
-                  </div>
-                  <div className="p-4">
-                    <h3 className="text-sm font-medium text-muted-foreground mb-1">{product.title}</h3>
-                    <p className="text-lg font-bold text-foreground">${product.price}</p>
-                  </div>
-                </div>
-              </Link>
-            ))}
-          </div>
-        )}
-      </div>
+        </section>
 
-      {/* Sold Products */}
-      <div>
-        <h2 className="text-2xl font-bold mb-6 text-muted-foreground flex items-center gap-2">
-           <span className="w-2 h-8 bg-muted-foreground rounded-full"></span>
-           Historial de Ventas ({soldProducts.length})
-        </h2>
-        {soldProducts.length === 0 ? (
-          <p className="text-muted-foreground bg-card p-6 rounded-xl border border-border text-center">No has vendido productos aún.</p>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
-            {soldProducts.map((product) => (
-              <Link key={product.id} href={`/market/${product.id}`} className="group opacity-60 hover:opacity-100 transition-opacity">
-                <div className="bg-card rounded-xl shadow-md overflow-hidden border border-border grayscale hover:grayscale-0 transition-all">
-                  <div className="aspect-w-1 aspect-h-1 w-full overflow-hidden bg-muted xl:aspect-w-7 xl:aspect-h-8 relative h-48">
-                    <Image
-                      src={product.imageUrl}
-                      alt={product.title}
-                      fill
-                      className="object-cover object-center"
-                    />
-                    <div className="absolute top-2 right-2 bg-destructive text-destructive-foreground text-xs font-bold px-2 py-1 rounded z-10 shadow-sm">
-                      VENDIDO
-                    </div>
-                  </div>
-                  <div className="p-4">
-                    <h3 className="text-sm text-muted-foreground line-through">{product.title}</h3>
-                    <p className="mt-1 text-lg font-medium text-muted-foreground">${product.price}</p>
-                  </div>
-                </div>
-              </Link>
-            ))}
-          </div>
-        )}
-      </div>
-    </main>
+        {/* Active products */}
+        <section>
+          <h2 className="text-xl font-bold mb-5 text-foreground flex items-center gap-2.5">
+            <span className="w-1.5 h-6 bg-primary rounded-full" />
+            Mis Publicaciones Activas ({activeProducts.length})
+          </h2>
 
-    {/* Delete Account Modal */}
-    {showDeleteModal && (
-      <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-        <div className="bg-card border border-border rounded-xl shadow-2xl max-w-md w-full p-6 animate-in fade-in zoom-in duration-200">
-          <h3 className="text-xl font-bold text-destructive mb-2">¿Eliminar tu cuenta?</h3>
-          <p className="text-sm text-muted-foreground mb-6">
-            Esta acción es <strong>permanente</strong> y no se puede deshacer. Todos tus datos, productos y mensajes serán eliminados.
-          </p>
-          
-          <div className="mb-6">
-            <label htmlFor="delete-password" className="block text-sm font-medium text-foreground mb-2">
-              Confirma tu contraseña
-            </label>
-            <input
-              id="delete-password"
-              type="password"
-              value={deletePassword}
-              onChange={(e) => setDeletePassword(e.target.value)}
-              className="w-full px-4 py-2 bg-background border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-destructive text-foreground"
-              placeholder="Ingresa tu contraseña"
-              disabled={isDeleting}
-            />
-            {deleteError && (
-              <p className="mt-2 text-sm text-destructive">{deleteError}</p>
-            )}
-          </div>
+          {loadingProducts ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+              {[1, 2].map((i) => (
+                <div key={i} className="h-72 bg-card border border-border rounded-2xl animate-pulse" />
+              ))}
+            </div>
+          ) : activeProducts.length === 0 ? (
+            <div className="bg-card p-8 rounded-2xl border border-border text-center text-muted-foreground text-sm">
+              No tienes productos activos en venta actualmente.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+              {activeProducts.map((product) => (
+                <ProductCard key={product.id} product={product} />
+              ))}
+            </div>
+          )}
+        </section>
 
-          <div className="flex gap-3 justify-end">
-            <button
-              onClick={() => {
-                setShowDeleteModal(false);
-                setDeletePassword("");
-                setDeleteError("");
-              }}
-              disabled={isDeleting}
-              className="px-4 py-2 bg-secondary text-secondary-foreground rounded-lg hover:bg-secondary/80 text-sm font-medium transition-colors disabled:opacity-50"
-            >
-              Cancelar
-            </button>
-            <button
-              onClick={handleDeleteAccount}
-              disabled={isDeleting}
-              className="px-4 py-2 bg-destructive text-destructive-foreground rounded-lg hover:bg-destructive/90 text-sm font-medium transition-colors disabled:opacity-50 flex items-center gap-2"
-            >
-              {isDeleting ? (
-                <>
-                  <svg className="animate-spin h-4 w-4" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                  </svg>
-                  Eliminando...
-                </>
-              ) : (
-                "Eliminar Cuenta"
-              )}
-            </button>
+        {/* Sold products */}
+        <section>
+          <h2 className="text-xl font-bold mb-5 text-muted-foreground flex items-center gap-2.5">
+            <span className="w-1.5 h-6 bg-slate-600 rounded-full" />
+            Historial de Ventas ({soldProducts.length})
+          </h2>
+
+          {soldProducts.length === 0 ? (
+            <div className="bg-card p-8 rounded-2xl border border-border text-center text-muted-foreground text-sm">
+              Aún no tienes ventas registradas.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+              {soldProducts.map((product) => (
+                <ProductCard key={product.id} product={product} />
+              ))}
+            </div>
+          )}
+        </section>
+      </main>
+
+      {showDeleteModal && (
+        <div
+          className="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-50 p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="bg-card border border-border rounded-2xl shadow-2xl max-w-md w-full p-6">
+            <h3 className="text-xl font-bold text-destructive">¿Eliminar tu cuenta?</h3>
+            <p className="text-sm text-muted-foreground mt-2 mb-5">
+              Esta acción es <strong>permanente</strong>. Todos tus datos, publicaciones y mensajes serán eliminados.
+            </p>
+
+            <div className="mb-5">
+              <label
+                htmlFor="delete-password"
+                className="block text-sm font-medium text-foreground mb-1.5"
+              >
+                Confirma tu contraseña
+              </label>
+              <input
+                id="delete-password"
+                type="password"
+                value={deletePassword}
+                onChange={(e) => setDeletePassword(e.target.value)}
+                className="w-full px-3.5 py-2.5 bg-input border border-border rounded-xl focus:outline-none focus:ring-2 focus:ring-destructive text-foreground text-sm"
+                placeholder="Ingresa tu contraseña"
+                disabled={isDeleting}
+              />
+              {deleteError && <p className="mt-2 text-xs text-destructive">{deleteError}</p>}
+            </div>
+
+            <div className="flex gap-3 justify-end">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowDeleteModal(false);
+                  setDeletePassword("");
+                  setDeleteError("");
+                }}
+                disabled={isDeleting}
+                className="px-4 py-2 bg-secondary text-secondary-foreground rounded-xl hover:bg-slate-700 text-sm font-medium transition-colors"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={handleDeleteAccount}
+                disabled={isDeleting}
+                className="px-4 py-2 bg-destructive text-destructive-foreground rounded-xl hover:bg-red-600 text-sm font-semibold transition-colors disabled:opacity-50"
+              >
+                {isDeleting ? "Eliminando..." : "Eliminar Cuenta"}
+              </button>
+            </div>
           </div>
         </div>
-      </div>
-    )}
+      )}
     </>
   );
 }

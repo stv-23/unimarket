@@ -1,80 +1,52 @@
-import { NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
-import jwt from "jsonwebtoken";
-import { cookies } from "next/headers";
-import { JWTPayload } from "@/lib/types";
+import { requireAuth } from "@/lib/auth/session";
+import { parseJsonBody, parsePositiveIntId } from "@/lib/http/request";
+import { handleApiError, ok } from "@/lib/http/response";
+import { updateProductSchema } from "@/lib/validation/product.schema";
+import { deleteProduct, getProductById, updateProduct } from "@/lib/services/product.service";
 
-export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function GET(
+  _req: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
   try {
-    const { id: idStr } = await params;
-    const id = parseInt(idStr);
-    const product = await prisma.product.findUnique({
-      where: { id },
-      include: { category: true, seller: { select: { name: true, email: true } } },
-    });
-
-    if (!product) return NextResponse.json({ error: "Product not found" }, { status: 404 });
-
-    return NextResponse.json(product);
-  } catch (err) {
-    console.error("Error fetching product:", err);
-    return NextResponse.json({ error: "Error fetching product" }, { status: 500 });
+    const { id } = await params;
+    const productId = parsePositiveIntId(id, "ID de producto");
+    const product = await getProductById(productId);
+    return ok(product);
+  } catch (error) {
+    return handleApiError(error, "GET /api/products/[id]");
   }
 }
 
-export async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function PATCH(
+  req: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
   try {
-    const cookieStore = await cookies();
-    const token = cookieStore.get("unimarket_token")?.value;
-    if (!token) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const session = await requireAuth();
+    const { id } = await params;
+    const productId = parsePositiveIntId(id, "ID de producto");
+    const body = await parseJsonBody(req, updateProductSchema);
 
-    const decoded = jwt.verify(token, process.env.JWT_SECRET!) as JWTPayload;
-    const userId = Number(decoded.sub);
-    const { id: idStr } = await params;
-    const id = parseInt(idStr);
-
-    const product = await prisma.product.findUnique({ where: { id } });
-    if (!product) return NextResponse.json({ error: "Product not found" }, { status: 404 });
-
-    if (product.sellerId !== userId) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
-
-    await prisma.product.delete({ where: { id } });
-    return NextResponse.json({ message: "Product deleted" });
-  } catch (err) {
-    console.error("Error deleting product:", err);
-    return NextResponse.json({ error: "Error deleting product" }, { status: 500 });
+    const updated = await updateProduct(productId, session.userId, body);
+    return ok(updated);
+  } catch (error) {
+    return handleApiError(error, "PATCH /api/products/[id]");
   }
 }
 
-export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function DELETE(
+  _req: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
   try {
-    const cookieStore = await cookies();
-    const token = cookieStore.get("unimarket_token")?.value;
-    if (!token) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const session = await requireAuth();
+    const { id } = await params;
+    const productId = parsePositiveIntId(id, "ID de producto");
 
-    const decoded = jwt.verify(token, process.env.JWT_SECRET!) as JWTPayload;
-    const userId = Number(decoded.sub);
-    const { id: idStr } = await params;
-    const id = parseInt(idStr);
-    const { isSold } = await req.json();
-
-    const product = await prisma.product.findUnique({ where: { id } });
-    if (!product) return NextResponse.json({ error: "Product not found" }, { status: 404 });
-
-    if (product.sellerId !== userId) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
-
-    const updatedProduct = await prisma.product.update({
-      where: { id },
-      data: { isSold },
-    });
-
-    return NextResponse.json(updatedProduct);
-  } catch (err) {
-    console.error("Error updating product:", err);
-    return NextResponse.json({ error: "Error updating product" }, { status: 500 });
+    await deleteProduct(productId, session.userId);
+    return ok({ success: true, message: "Producto eliminado" });
+  } catch (error) {
+    return handleApiError(error, "DELETE /api/products/[id]");
   }
 }

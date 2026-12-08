@@ -1,18 +1,42 @@
-import { JwtPayload } from "jsonwebtoken";
+import type { JwtPayload } from "jsonwebtoken";
 
+/**
+ * Minimal claims embedded in UniMarket authentication JWTs.
+ */
 export interface JWTPayload extends JwtPayload {
   sub: string;
   email: string;
 }
 
+/**
+ * Public-safe user DTO exposed to authenticated sessions and client views.
+ * Never includes password hashes.
+ */
 export interface User {
   id: number;
   name: string;
   email: string;
-  bio?: string;
-  university?: string;
-  birthDate?: Date;
-  profilePicture?: string;
+  bio?: string | null;
+  university?: string | null;
+  birthDate?: string | Date | null;
+  profilePicture?: string | null;
+  termsAcceptedAt?: string | Date | null;
+  cookiePolicyAcceptedAt?: string | Date | null;
+}
+
+/**
+ * Minimal seller summary attached to marketplace listings.
+ */
+export interface SellerSummary {
+  id?: number;
+  name: string;
+  university?: string | null;
+  profilePicture?: string | null;
+}
+
+export interface Category {
+  id: number;
+  name: string;
 }
 
 export interface Product {
@@ -24,14 +48,16 @@ export interface Product {
   categoryId: number;
   category: Category;
   sellerId: number;
-  seller: User;
+  seller: SellerSummary;
   isSold: boolean;
-  createdAt: Date;
+  createdAt: string | Date;
 }
 
-export interface Category {
-  id: number;
-  name: string;
+export interface ProductListMetadata {
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
 }
 
 export interface Message {
@@ -39,14 +65,23 @@ export interface Message {
   content: string;
   createdAt: string;
   senderId: number;
-  sender?: User;
+  sender?: {
+    id: number;
+    name: string;
+    profilePicture?: string | null;
+  };
   read: boolean;
 }
 
 export interface Conversation {
   id: number;
-  users: User[];
+  users: Array<{
+    id: number;
+    name: string;
+    profilePicture?: string | null;
+    university?: string | null;
+  }>;
   messages: Message[];
-  createdAt: Date;
-  updatedAt: Date;
+  createdAt: string | Date;
+  updatedAt: string | Date;
 }
